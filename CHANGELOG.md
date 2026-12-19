@@ -3,7 +3,7 @@
 All notable changes to moonn2k are documented here.
 Format based on Keep a Changelog; versioning is SemVer-ish (0.x during development).
 
-## [0.2.0] - 2026-12-19 (repository release; not yet published to mooncakes.io)
+## [0.2.0] - 2026-12-19
 
 ### Added
 - 20-PGN support set (canboat@6ce848c6 layouts and lookup tables):
@@ -80,8 +80,7 @@ Format based on Keep a Changelog; versioning is SemVer-ish (0.x during developme
   `observation_insufficient`, not a definite no-reply.
 
 ### Not done / not claimed
-- 0.2.0 has not been published to mooncakes.io (the published package is
-  0.1.2). No official NMEA certification claim.
+- No official NMEA certification claim.
   Hardware, sockets, full J1939 TP, online address management and Web UI remain
   out of scope.
 

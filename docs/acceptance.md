@@ -92,6 +92,32 @@ replay device-summary.log --json                      exit 0, device 36 summary 
 replay malformed.log --json                           exit 3, ok=false, 9 format diagnostics + 1 processed record
 ```
 
+## Verifying the packaged library
+
+In a fresh MoonBit module outside any local workspace, run
+`moon add CGYH/moonn2k@0.2.0`. Add the following imports to the consumer
+package's `moon.pkg`:
+
+```moonbit
+import {
+  "CGYH/moonn2k/src/pgn",
+  "CGYH/moonn2k/src/replay",
+} for "test"
+```
+
+Save this as `replay_test.mbt` in that package and run `moon test`:
+
+```moonbit
+///|
+test "public registry and directed product request" {
+  assert_eq(@pgn.default_registry().supported().length(), 20)
+  let replay = @replay.Replay::new(@replay.ReplayConfig::default())
+  replay.ingest_line("(0.000000) can0 18EA2496#14F001", 1)
+  replay.ingest_line("(0.010000) can0 18E89624#01FFFFFFFF14F001", 2)
+  assert_eq(replay.finish().requests[0].status, "negative_ack")
+}
+```
+
 ## Known gaps / not claimed
 
 - Official NMEA 2000 full-text conformance (the standard text is not held)
@@ -101,4 +127,3 @@ replay malformed.log --json                           exit 3, ok=false, 9 format
   vectors.
 - Hardware, sockets, real-time bus timing, full J1939 TP, online address
   management, and Web UI are out of scope.
-- 0.2.0 is not yet published to mooncakes.io; the published package is 0.1.2.

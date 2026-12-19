@@ -1,7 +1,7 @@
 # moonn2k
 
 [![CI](https://github.com/CGYH/moonn2k/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/CGYH/moonn2k/actions/workflows/ci.yml)
-[![mooncakes](https://img.shields.io/badge/mooncakes.io-0.1.2-blue)](https://mooncakes.io/docs/CGYH/moonn2k)
+[![mooncakes](https://img.shields.io/badge/mooncakes.io-0.2.0-blue)](https://mooncakes.io/docs/CGYH/moonn2k)
 
 **moonn2k** is a pure-MoonBit, offline-verifiable NMEA 2000 protocol toolkit:
 extended 29-bit CAN ID / PGN parsing, single-frame and Fast Packet codecs,
@@ -9,13 +9,11 @@ typed field codecs for **20 selected PGNs**, a candump-style log replay with
 device/request diagnostics, deterministic virtual devices and a native CLI —
 all testable without marine hardware or network access.
 
-This tree is version **0.2.0** (not yet published to mooncakes.io);
-mooncakes.io currently carries **0.1.2**. The 0.1.x scope (10 PGNs) is
-historical; the current scope is the 20-PGN list below.
-
-It is **not** a hardware driver, not a full J1939 stack, and not a general
-CAN toolbox. Scope is deliberately small and honest; see
-[docs/protocol-scope.md](docs/protocol-scope.md).
+Version **0.2.0** expands the original 10 PGNs to 20 and adds offline
+log replay. The [replay examples](fixtures/replay/README.md) show how to
+trace a product request to a complete response, a rejection or missing
+fragments. Hardware drivers and full J1939 transport are outside the
+[protocol scope](docs/protocol-scope.md).
 
 ## Why this project
 
@@ -74,18 +72,18 @@ padding, and 126464 validates `1 + 3n` bytes after reassembly.
 
 ## Install
 
-As a dependency of another MoonBit project, version `0.1.2` is currently
-published on mooncakes.io:
+To use the library in another MoonBit project, run this in the consuming
+module:
 
 ```bash
-moon add CGYH/moonn2k
+moon add CGYH/moonn2k@0.2.0
 ```
 
-Package page and generated API documentation:
-<https://mooncakes.io/docs/CGYH/moonn2k>
-
-Version 0.2.0 adds the replay package and the 20-PGN metadata; it has not
-been published to mooncakes.io yet.
+Import the subpackages you need in `moon.pkg`, for example
+`"CGYH/moonn2k/src/pgn"` for `@pgn.default_registry()` and
+`"CGYH/moonn2k/src/replay"` for `@replay.Replay`. See the
+[package and API docs](https://mooncakes.io/docs/CGYH/moonn2k).
+Run the CLI examples below from a checkout of this repository.
 
 ## Build from source
 

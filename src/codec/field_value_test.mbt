@@ -1,5 +1,5 @@
-// FieldValue tests (plan 5.5: raw and physical both accessible, illegal
-// enums never masquerade as known names).
+// FieldValue tests: raw and physical values are both accessible and illegal
+// enums never masquerade as known names.
 
 ///|
 /// Physical values derive on demand while keeping the raw bits.

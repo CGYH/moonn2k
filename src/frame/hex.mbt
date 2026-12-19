@@ -1,11 +1,11 @@
-// Hexadecimal text <-> bytes conversion (plan section 7.2).
+// Hexadecimal text <-> bytes conversion.
 //
 // Input policy: hex digits in either case; single spaces and colons are
 // ignored between digits. Any other character is rejected. The digit count
 // must be even.
 //
 // Output policy: exactly one canonical form — lowercase, no separators, no
-// prefix, "" for empty input — so snapshots stay stable (plan 7.2 建议).
+// prefix, "" for empty input — so snapshots stay stable.
 
 ///|
 /// Convert one hex digit character to its 0..15 value.
@@ -23,7 +23,6 @@ fn hex_digit_value(ch : Char) -> Int32? {
 
 ///|
 /// Parse hex text into bytes.
-///
 /// Rejects non-hex characters (other than the allowed space/colon
 /// separators) and odd digit counts with `InvalidHex`; frame-level length
 /// limits are enforced by `CanFrame::make`.

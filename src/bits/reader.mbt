@@ -1,4 +1,4 @@
-// Bounded bit-level reader over a byte buffer (plan section 7.3).
+// Bounded bit-level reader over a byte buffer.
 //
 // Bit order: NMEA 2000 / J1939 use Intel (LSB-first) bit numbering.
 // `read_uint(offset~, bits~)` assembles the value so that bit `i` of the
@@ -43,7 +43,6 @@ fn BitReader::check_range(
 
 ///|
 /// Read `bits` bits (1..64) starting at bit `offset` as an unsigned value.
-///
 /// Errors with `BitsOutOfBounds` (carrying offset/bits/available) when the
 /// window exceeds the buffer.
 pub fn BitReader::read_uint(
@@ -86,7 +85,7 @@ pub fn BitReader::read_int(
 }
 
 ///|
-/// Read one bit as a boolean (BIT-001 convenience form).
+/// Read one bit as a boolean.
 pub fn BitReader::read_flag(
   self : BitReader,
   offset~ : Int32,

@@ -1,8 +1,8 @@
-// PGN metadata model and instance-scoped registry (plan sections 5.9, 7.5).
+// PGN metadata model and instance-scoped registry.
 //
 // The registry is a plain value owned by the caller: no global mutable map,
 // so tests never pollute each other. Lookup failure is NOT an error; the
-// router passes unknown PGNs through untouched (plan 7.5).
+// router passes unknown PGNs through untouched.
 
 ///|
 /// Field kind as declared by the metadata.
@@ -20,6 +20,8 @@ pub(all) enum FieldType {
   Text
   /// Opaque bytes.
   Opaque
+  /// Repeating list of little-endian 24-bit PGN entries (PGN 126464).
+  PgnList
 }
 
 ///|
@@ -43,10 +45,14 @@ pub(all) struct PgnField {
   offset : Double?
   /// Unit string for the physical value.
   unit : String?
-  /// Raw bit pattern meaning Not Available, per the field definition.
-  /// Only exact matches become NotAvailable (plan 3.5: never treat every
-  /// all-ones value as NA implicitly).
-  na_raw : UInt64?
+  /// Raw bit pattern meaning UnknownValue (not provided) per the field
+  /// definition. Only an exact match becomes NotAvailable; never treat every
+  /// all-ones value as NA implicitly.
+  unknown_raw : UInt64?
+  /// Raw bit pattern meaning OutOfRangeValue per the field definition.
+  out_of_range_raw : UInt64?
+  /// Raw bit pattern meaning ReservedValue per the field definition.
+  reserved_raw : UInt64?
   /// Ordered lookup table for enum fields.
   lookup : Array[(UInt64, String)]
 }
@@ -106,14 +112,12 @@ pub fn Registry::register(self : Registry, m : PgnMetadata) -> Unit {
 
 ///|
 /// Look up metadata; None means "unknown PGN", which is not an error
-/// (plan 7.5).
 pub fn Registry::lookup(self : Registry, pgn : Int32) -> PgnMetadata? {
   self.entries.get(pgn)
 }
 
 ///|
 /// All registered metadata, ordered by PGN for a stable support matrix
-/// (plan 7.5: consumed by CLI explain and doc generation).
 pub fn Registry::supported(self : Registry) -> Array[PgnMetadata] {
   let out : Array[PgnMetadata] = []
   for _, m in self.entries {

@@ -1,5 +1,5 @@
-// @protocol.ProtocolError / @protocol.Diagnostic coverage (plan 8.7: every error variant must be
-// triggered by at least one test — NEG-005 groundwork).
+// @protocol.ProtocolError / @protocol.Diagnostic coverage: every error variant
+// is triggered by at least one test.
 
 ///|
 /// Every @protocol.ProtocolError variant is constructible with its typed context.

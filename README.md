@@ -5,8 +5,13 @@
 
 **moonn2k** is a pure-MoonBit, offline-verifiable NMEA 2000 protocol toolkit:
 extended 29-bit CAN ID / PGN parsing, single-frame and Fast Packet codecs,
-typed field codecs for 10 selected PGNs, deterministic virtual devices and a
-native CLI — all testable without any marine hardware or network access.
+typed field codecs for **20 selected PGNs**, a candump-style log replay with
+device/request diagnostics, deterministic virtual devices and a native CLI —
+all testable without marine hardware or network access.
+
+This tree is version **0.2.0** (not yet published to mooncakes.io);
+mooncakes.io currently carries **0.1.2**. The 0.1.x scope (10 PGNs) is
+historical; the current scope is the 20-PGN list below.
 
 It is **not** a hardware driver, not a full J1939 stack, and not a general
 CAN toolbox. Scope is deliberately small and honest; see
@@ -14,44 +19,63 @@ CAN toolbox. Scope is deliberately small and honest; see
 
 ## Why this project
 
-NMEA 2000 is more than "parse 8 bytes": a message must first be routed
-through a 29-bit CAN ID (PDU1 vs PDU2), possibly reassembled across up to 32
-Fast Packet frames with out-of-order, duplicate and conflicting inputs, and
-then decoded bit-by-bit with per-field scaling, lookups and Not-Available
-values. moonn2k models each of those layers explicitly in MoonBit, with an
-injected clock and structured errors, so every behaviour is reproducible in
-tests on wasm-gc, JS and native.
+NMEA 2000 is more than "parse 8 bytes": a message must first get past a 29-bit
+CAN ID (PDU1/PDU2), possibly be reassembled across up to 32 Fast Packet frames
+with out-of-order, duplicate and conflicting inputs, and then decoded
+bit-by-bit with per-field scaling, lookups, and declared Unknown / OutOfRange /
+Reserved sentinels. moonn2k models each layer explicitly in MoonBit, with an
+injected clock and structured errors, so every behaviour is reproducible on
+wasm-gc, JS and native.
 
 Unlike CAN/J1939 toolkits, moonn2k:
 
 - targets the marine application layer (NMEA 2000 PGNs) end to end;
 - keeps the core free of I/O, wall-clock time and hardware access;
 - treats unknown PGNs as data (passthrough), never as failures;
-- pins every external field-layout reference to a fixed upstream commit.
+- pins every external field-layout reference to a fixed upstream commit;
+- turns a candump-style log into evidence-line-traceable messages, device
+  summaries and directed-request correlation results.
 
-## Support matrix (P0)
+## Support matrix (20 PGNs)
 
 | PGN | Name | Transport | Notes |
 |---:|---|---|---|
-| 59904 | ISO Request | single frame | 24-bit PGN field |
-| 60928 | ISO Address Claim | single frame | 64-bit NAME bit field |
+| 59392 | ISO Acknowledgement | single frame | Control 0 ACK / 1 NAK / 2 Access Denied / 3 Address Busy |
+| 59904 | ISO Request | single frame | 24-bit requested PGN; exactly 3 bytes |
+| 60928 | ISO Address Claim | single frame | 64-bit NAME bit field + lookups |
+| 126464 | PGN List (Transmit and Receive) | Fast Packet | 1-byte Function Code + n x 24-bit PGN, 0 <= n <= 74 |
 | 126992 | System Time | single frame | date + 0.0001 s time |
-| 126993 | Heartbeat | single frame | transmit offset + status bits |
-| 126996 | Product Information | Fast Packet | 4 x 32-byte text fields |
+| 126993 | Heartbeat | single frame | transmit offset, sequence, controller/equipment states |
+| 126996 | Product Information | Fast Packet | 4 x 32-byte text fields, 134 bytes |
+| 127245 | Rudder | single frame | signed angle order and position |
 | 127250 | Vessel Heading | single frame | signed deviation/variation, lookup |
-| 128267 | Water Depth | single frame | 32-bit depth, signed offset |
+| 127251 | Rate of Turn | single frame | signed 32-bit, 3.125e-8 rad/s per count |
+| 127257 | Attitude | single frame | signed yaw/pitch/roll |
+| 127258 | Magnetic Variation | single frame | source lookup, date, signed variation |
+| 128259 | Speed | single frame | water/ground speed, water reference type, direction |
+| 128267 | Water Depth | single frame | 32-bit depth, signed offset, range |
 | 129025 | Position, Rapid Update | single frame | signed 1e-7 degrees |
 | 129026 | COG & SOG, Rapid Update | single frame | reference lookup |
-| 130306 | Wind Data | single frame | 3-bit reference lookup |
+| 129033 | Time & Date | single frame | date, time, signed local offset (minutes x 60 s) |
+| 129283 | Cross Track Error | single frame | mode, navigation terminated, signed XTE |
+| 129539 | GNSS DOPs | single frame | desired/actual mode, signed HDOP/VDOP/TDOP |
+| 130306 | Wind Data | single frame | reference codes 0..4 (3 boat, 4 water true wind) |
 
 Field layouts are verified against the canboat project's `docs/canboat.json`
 pinned at `canboat/canboat@6ce848c6048ae81414c90dd3cee57699f98c6738`
-(SchemaVersion 2.8.0). See `THIRD_PARTY.md` and `docs/pgn-support.md`.
+(SchemaVersion 2.8.0), including per-field UnknownValue, OutOfRangeValue and
+ReservedValue. See `THIRD_PARTY.md`, `docs/pgn-support.md` and
+`fixtures/pgn20-vectors.json`.
+
+Strict length policy: fixed layouts require the exact byte length. Upper
+upstream `MinLength` variants (e.g. 132 bytes for 126996, 6 bytes for 127258)
+are rejected with a PGN/expected/actual error; 59904 is exactly 3 bytes with no
+padding, and 126464 validates `1 + 3n` bytes after reassembly.
 
 ## Install
 
-As a dependency of another MoonBit project, version `0.1.2` is published to
-mooncakes.io:
+As a dependency of another MoonBit project, version `0.1.2` is currently
+published on mooncakes.io:
 
 ```bash
 moon add CGYH/moonn2k
@@ -59,6 +83,9 @@ moon add CGYH/moonn2k
 
 Package page and generated API documentation:
 <https://mooncakes.io/docs/CGYH/moonn2k>
+
+Version 0.2.0 adds the replay package and the 20-PGN metadata; it has not
+been published to mooncakes.io yet.
 
 ## Build from source
 
@@ -107,11 +134,20 @@ moon run cmd/n2k --target native -- id 0x18EAFFFE --json
 # Decode a Position, Rapid Update payload
 moon run cmd/n2k --target native -- decode --pgn 129025 --hex 40a13120fa0cfbf9 --json
 
-# Decode one CAN frame end to end
+# Decode one classic CAN frame (data 0..8 bytes; known PGNs take their
+# transport from the registry, not from payload length)
 moon run cmd/n2k --target native -- decode-frame --id 0x19F80196 --data 40a13120fa0cfbf9 --json
 
-# Segment a 16-byte payload into Fast Packet frames
+# Encode/decode the variable PGN list (PGN 126464)
+moon run cmd/n2k --target native -- decode --pgn 126464 --hex 0014F00101F80112F101 --json
+
+# Segment a payload into Fast Packet frames (PGN 126464 also accepts 1..8 bytes)
 moon run cmd/n2k --target native -- fast-send --id 0x19F80505 --hex 00112233445566778899aabbccddeeff --json
+
+# Replay a candump-style log: messages, devices, requests, diagnostics
+moon run cmd/n2k --target native -- replay --file fixtures/replay/demo-23.log --json
+moon run cmd/n2k --target native -- replay --file fixtures/replay/missing-5.log --json
+moon run cmd/n2k --target native -- replay --file fixtures/replay/turn-demo.log --json
 
 # Run the deterministic scenario (25 frames, 5 single + 20 fast packet)
 moon run cmd/n2k --target native -- simulate --scenario basic --json
@@ -120,29 +156,69 @@ moon run cmd/n2k --target native -- simulate --scenario basic --json
 moon run cmd/n2k --target native -- selftest
 ```
 
-Exit codes: `0` success, `2` usage, `3` input parsing, `4` protocol, `6`
-selftest failure (errors go to stderr; `--json` stdout carries only the
-envelope).
+### Replay input and output
+
+Input is a candump-style text log, one physical line per record:
+
+```text
+(seconds.microseconds) interface 8-hex-extended-ID#data-hex
+(0.000000) can0 18EA2496#14F001
+(0.005000) can0 19F01424#816f6e6e326b2d64
+```
+
+- LF/CRLF, upper/lower hex; blank lines are skipped but physical line numbers
+  from 1 are preserved.
+- `replay` JSON `data` always contains `messages`, `devices`, `requests`,
+  `diagnostics`, plus `line_count`, `valid_records`, `error_records`,
+  `end_time_us`, `has_format_error`, `has_protocol_error`.
+- Every delivered message carries `line` (completion line), `lines` (all
+  contributing physical lines, sorted), `frame_lines` (counter -> line),
+  `first_us`, `completed_us`, `payload_hex`, `fields` and `raw_fields`.
+- `devices` are keyed by `(interface, source)` and keep separate
+  `address_claims` (60928), `product_infos` (126996) and `pgn_lists` (126464)
+  observations with their lines; `declared_tx`/`declared_rx` come only from
+  valid 126464 Function Code 0/1, while `observed_tx` lists delivered PGNs.
+- Directed 59904 requests for 126996 are correlated over a left-closed,
+  right-open 2000 ms window: `matched`, `negative_ack` (controls 1/2/3),
+  `ack_only` (control 0), `no_reply`, `observation_insufficient` or
+  `ambiguous`. Broadcast requests and other target PGNs are `not_eligible`.
+  Product information is broadcast; `matched` means time association, not
+  proven causation.
+- Malformed lines get a line-numbered diagnostic and never join the next
+  valid message. File end does **not** advance time; incomplete sessions are
+  reported as `IncompleteAtEof` with `received_frames` / `missing_frames`.
+
+Exit codes: `0` success, `2` usage, `3` input/format, `4` protocol, `6`
+selftest failure. For `replay --json`, the analysis envelope is always written
+to stdout (processed records included); on format/protocol errors `ok` is
+false, an `error` object is present and the exit code is 3 or 4 (format takes
+priority). Valid logs with missing fragments, no reply or explicit negative
+acknowledgements are findings and still exit 0.
 
 ## Development
 
 ```bash
 moon fmt --check                 # formatting gate
-moon check --deny-warn           # compile gate (all targets in CI)
-moon test --target all           # unit + state machine + vector tests
+moon check --target all --deny-warn   # compile gate
+moon build --target all
+moon test --target all           # 159 tests per backend
 moon run cmd/n2k --target native -- selftest
+moon run examples/basic_decode --target native
+moon run examples/virtual_vessel --target native
 ```
 
-The core never reads files, never touches the wall clock and never opens a
-network socket. Fast Packet reassembly receives its time at every call site
-(`now_ms`), which makes timeout behaviour exactly testable.
+The pure core never reads files, never touches the wall clock and never opens
+a network socket. Fast Packet reassembly receives its time at every call site
+(`now_ms`), and the replay package receives both text lines and timestamps
+(`at_us` in 64-bit microseconds; relative milliseconds for the reassembler).
+File reading for `replay` lives only in `cmd/n2k`'s native adapter
+(`moonbitlang/core/async/fs`); other targets compile the synchronous entry and
+report that replay needs the native file reader.
 
-CI runs the same gates on wasm-gc, JS and native, adds `moon build` for each
-target, and finishes with a smoke job that runs `n2k selftest`, one end-to-end
-decode and both examples. `.github/scripts/install-toolchain.sh` installs the
-toolchain and fails the job unless the resulting `moonc` satisfies
-`.moonc-minimum`; the assertion runs on cache hits too, so a stale `~/.moon`
-cache cannot quietly downgrade the compiler.
+CI installs the toolchain, runs the format gate, `moon check --target
+<target> --deny-warn`, `moon build` and `moon test` for wasm-gc, JS and
+native, then runs CLI/examples smoke and replay assertion steps (normal log,
+missing-fragment log and the malformed-line exit code).
 
 ## Repository layout
 
@@ -155,11 +231,12 @@ src/message       Message / Transport model
 src/fast_packet   sender segmentation, reassembler state machine
 src/codec         FieldValue model
 src/registry      PGN metadata, router, generic encode/decode
-src/pgn           the 10 P0 PGN layouts + typed helpers
+src/pgn           the 20 PGN layouts + lookup tables + typed helpers
+src/replay        pure replay parser, reassembly evidence, device/request logic
 src/simulator     deterministic scenario devices
-src/cli           command logic, JSON envelopes
-cmd/n2k           native entry point
-fixtures          pinned reference vectors
+src/cli           command logic, JSON envelopes, replay rendering
+cmd/n2k           native entry point + native-only file adapter
+fixtures          pinned reference vectors and replay logs
 docs              architecture, scope, testing, support matrix, acceptance
 examples          minimal runnable examples
 ```
@@ -173,7 +250,8 @@ public information, not endorsed by or affiliated with NMEA.
 
 ## Status
 
-P0 complete: all ten PGNs, Fast Packet send/receive with robustness
-policies, simulator and CLI. AI assistance is documented in
-`docs/ai-usage.md`; the development log in `docs/development-log.md`
-records what was built in which order.
+0.2.0: 20 PGNs, strict payload lengths and declared sentinels, variable
+126464 list, 64-bit replay time, device summary and ISO request correlation.
+The 0.1.2 scope (10 PGNs, no replay) remains documented as historical.
+Parts of this project were developed with AI coding assistance; all code and
+tests were reviewed and verified by the maintainers before release.

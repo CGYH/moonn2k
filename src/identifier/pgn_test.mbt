@@ -1,4 +1,4 @@
-// Pgn model tests (plan section 5.2).
+// Pgn model tests.
 
 ///|
 /// Pgn is a plain value struct: equality is structural and unknown values

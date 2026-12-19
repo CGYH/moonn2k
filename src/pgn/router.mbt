@@ -1,6 +1,5 @@
-// Typed message construction on top of the registry (plan sections 4.2
-// layer 2/3 boundary; used by the T11 end-to-end test, the simulator and
-// the CLI).
+// Typed message construction on top of the registry (used by the end-to-end
+// test, the simulator and the CLI).
 
 ///|
 /// Encode typed field values into a complete Message for the given PGN

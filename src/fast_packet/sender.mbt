@@ -1,5 +1,4 @@
-// Fast Packet sender: segment a 9..223 byte payload into CAN frames
-// (plan sections 3.3, 5.8, T05).
+// Fast Packet sender: segment a 9..223 byte payload into CAN frames.
 //
 // Frame layout:
 //   first frame:  byte0 = seq<<5 | 0, byte1 = declared length, bytes 2..7
@@ -28,9 +27,8 @@ pub fn frame_count_for(declared_length : Int32) -> Int32 {
 
 ///|
 /// Segment a payload into Fast Packet frames.
-///
 /// Payloads of 0..8 bytes are rejected here by design: they belong on the
-/// single-frame path and the caller decides (plan 5.8). Payloads over 223
+/// single-frame path and the caller decides. Payloads over 223
 /// bytes exceed the Fast Packet capacity. `sequence_id` must be 0..7.
 pub fn segment(
   id : @identifier.CanId,
@@ -38,10 +36,11 @@ pub fn segment(
   sequence_id : Int32,
 ) -> Array[@frame.CanFrame] raise @protocol.ProtocolError {
   let len = payload.length()
-  if len <= @frame.MAX_FRAME_DATA {
+  let min_len = if id.pgn().value == 126464 { 1 } else { 9 }
+  if len < min_len {
     raise @protocol.InvalidFastPacketLength(
       declared=len,
-      reason="payload 0..8 bytes belongs on the single-frame path",
+      reason="fast packet payload must be 9..223 bytes (126464: 1..223)",
     )
   }
   if len > @message.FAST_PACKET_MAX {
@@ -61,8 +60,10 @@ pub fn segment(
       transport_byte(sequence_id, 0)
     } else if i == 1 {
       len.to_byte()
-    } else {
+    } else if i - 2 < len {
       payload.at(i - 2)
+    } else {
+      b'\xff'
     }
   })
   frames.push(@frame.CanFrame::make(id, first))

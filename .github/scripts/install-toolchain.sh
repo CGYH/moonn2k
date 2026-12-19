@@ -1,29 +1,15 @@
 #!/usr/bin/env bash
-# Install the MoonBit toolchain and refuse to continue unless the resulting
-# moonc satisfies .moonc-minimum.
+# Install the MoonBit toolchain and verify that moonc satisfies .moonc-minimum.
 #
-# Why this asserts instead of pinning the download:
-#
-#   The MoonBit CDN serves only the `latest` alias. Every versioned path was
-#   probed and answers 403 Forbidden:
-#     binaries/0.1.20261126/moonbit-linux-x86_64.tar.gz   -> 403
-#     binaries/0.1.20261104/moonbit-linux-x86_64.tar.gz   -> 403
-#     cores/core-0.1.20261126.tar.gz                      -> 403
-#     binaries/latest/...                                 -> 200
-#   So `install/unix.sh <version>` cannot work, and the previous workflow's
-#   claim to install the toolchain "pinned by .moonbit-version" was never true.
-#
-#   The guarantee therefore comes from the assertion, not from the URL: we
-#   install whatever `latest` is and fail loudly if that is older than the
-#   floor this project requires. `.moonbit-version` records the release the
-#   code was verified against; a mismatch is reported as a warning, because it
-#   is information, not a reason to redo the release.
+# The MoonBit CDN currently serves only the `latest` alias; versioned archive
+# paths return 403, so the download cannot be pinned. Install `latest` and
+# assert the compiler floor. `.moonbit-version` records the release the code
+# was verified against; a mismatch is reported as a warning.
 
 set -Eeuo pipefail
 
-# Without this, any unguarded command aborts the job with a bare "exit code 1"
-# and no clue which line died. `set -E` propagates the trap into functions and
-# substitutions; BASH_COMMAND names the exact failing command.
+# `set -E` propagates the ERR trap into functions and substitutions;
+# BASH_COMMAND identifies the failing command.
 trap 'rc=$?; echo "::error title=install-toolchain::exited ${rc} on: ${BASH_COMMAND}"' ERR
 
 die() {

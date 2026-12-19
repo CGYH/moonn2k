@@ -1,8 +1,8 @@
-// Simulator tests (plan section 8.4, SIM-001..SIM-006).
+// Simulator tests.
 
 ///|
-/// SIM-001: the same scenario run twice is byte-identical.
-test "SIM-001 deterministic output" {
+/// the same scenario run twice is byte-identical.
+test "deterministic output" {
   let a = @simulator.simulate_basic(step_ms=100)
   let b = @simulator.simulate_basic(step_ms=100)
   assert_eq(a.entries.length(), b.entries.length())
@@ -20,8 +20,8 @@ test "SIM-001 deterministic output" {
 }
 
 ///|
-/// SIM-002: virtual time advances by the explicit step.
-test "SIM-002 virtual time steps" {
+/// virtual time advances by the explicit step.
+test "virtual time steps" {
   let r = @simulator.simulate_basic(step_ms=250)
   for i, e in r.entries {
     assert_eq(e.at_ms, i * 250)
@@ -29,8 +29,8 @@ test "SIM-002 virtual time steps" {
 }
 
 ///|
-/// SIM-003: the basic scenario contains single-frame and Fast Packet.
-test "SIM-003 mixed transports" {
+/// the basic scenario contains single-frame and Fast Packet.
+test "mixed transports" {
   let r = @simulator.simulate_basic(step_ms=100)
   let mut single = 0
   let mut fast = 0
@@ -45,9 +45,9 @@ test "SIM-003 mixed transports" {
 }
 
 ///|
-/// SIM-004: every emitted message survives the protocol stack: segment
+/// every emitted message survives the protocol stack: segment
 /// (when Fast Packet), ingest, reassemble, decode — no failures.
-test "SIM-004 outputs pass protocol stack" {
+test "outputs pass protocol stack" {
   let r = @simulator.simulate_basic(step_ms=100)
   let reg = @pgn.default_registry()
   let re = @fast_packet.FastPacketReassembler::new(
@@ -85,9 +85,9 @@ test "SIM-004 outputs pass protocol stack" {
 }
 
 ///|
-/// SIM-005: reassembled Fast Packet payload matches the scenario input
+/// reassembled Fast Packet payload matches the scenario input
 /// field values.
-test "SIM-005 reassembled fields match input" {
+test "reassembled fields match input" {
   let r = @simulator.simulate_basic(step_ms=100)
   let reg = @pgn.default_registry()
   let re = @fast_packet.FastPacketReassembler::new(
@@ -132,8 +132,8 @@ fn sim_field(
 }
 
 ///|
-/// SIM-006: unknown scenario names are rejected deterministically.
-test "SIM-006 scenario lookup" {
+/// unknown scenario names are rejected deterministically.
+test "scenario lookup" {
   assert_eq(@simulator.run_scenario("basic") is Some(_), true)
   assert_eq(@simulator.run_scenario("storm") is None, true)
 }

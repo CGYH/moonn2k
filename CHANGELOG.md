@@ -3,6 +3,77 @@
 All notable changes to moonn2k are documented here.
 Format based on Keep a Changelog; versioning is SemVer-ish (0.x during development).
 
+## [0.2.0] - 2026-12-19 (repository release; not yet published to mooncakes.io)
+
+### Added
+- 20-PGN support set (canboat@6ce848c6 layouts and lookup tables):
+  59392 ISO Acknowledgement, 126464 PGN List, 127245 Rudder,
+  127251 Rate of Turn, 127257 Attitude, 127258 Magnetic Variation,
+  128259 Speed, 129033 Time & Date, 129283 Cross Track Error,
+  129539 GNSS DOPs — in addition to the historical 10-PGN scope.
+- Per-field sentinel model from the pinned canboat JSON: `UnknownValue` maps
+  to `NotAvailable`, `OutOfRangeValue` and `ReservedValue` are distinct values,
+  unnamed lookup raws stay `Lookup(raw, None)`, and valid zero is never a
+  sentinel. `PgnField` now carries `unknown_raw`, `out_of_range_raw` and
+  `reserved_raw`.
+- PGN 126464 variable-length list layout (`1 + 3n`, `0 <= n <= 74`, 1..223
+  bytes after reassembly): dedicated decode/encode path, structural length
+  errors, unknown function code preservation, and Fast Packet support for
+  1/4/7-byte short payloads for this PGN only.
+- Pure MoonBit `src/replay` package: candump-style line parser, 64-bit
+  microsecond timeline with relative-ms reassembly clock, per-interface
+  FastPacket reassembly, evidence lines for every delivered message, timeout
+  vs EOF diagnostics, device summary (`claimed`/`product`/`pgn_list`
+  observations, declared vs observed PGNs, identity conflict flag), and
+  directed 59904 -> 126996 request correlation over a 2000 ms window.
+- `replay --file <path> [--json]` CLI command; the native `cmd/n2k` entry uses
+  `moonbitlang/core/async/fs` for file reading. Other targets report that
+  replay needs the native file reader.
+- Native END-OF-FILE and timeout diagnostics now include observed frame
+  counters, expected frame count and the missing-counter set (set difference),
+  not just a received count. Completion tombstones are reported separately as
+  `TombstoneExpired` and never counted as packet loss.
+- Fixtures: `fixtures/pgn20-vectors.json`, `fixtures/replay/*.log` and
+  `fixtures/replay/README.md`.
+
+### Changed
+- Known fixed-layout PGNs now require the exact payload length before field
+  decoding; violations raise `InvalidPayloadLength(pgn, expected, actual)` and
+  CLI errors include structured `code`, `message`, `context`.
+- `decode-frame` and `decode` take transport kind from the registry metadata
+  for known PGNs; an over-long single-frame payload is no longer reclassified
+  as Fast Packet.
+- Display precision increased to up to 11 decimals (trailing zeros trimmed):
+  `54.0123456`, `-10.0987654`, `-0.01`, `0.00000003125` are rendered exactly;
+  `raw_fields` uses signed decimals for signed fields.
+- 127250 and 129026 Reference raw 3 now decodes to `NotAvailable` (declared
+  UnknownValue) instead of the old `"Simulator"` name.
+- 130306 Reference names follow the pinned lookup: 3 `True (boat referenced)`,
+  4 `True (water referenced)`, 2 `Apparent`.
+- 126993 controller/equipment states and 60928 manufacturer/device-class/
+  industry lookups now decode as lookups with their declared sentinels.
+- `moon.mod` version and `@cli.VERSION` bumped to `0.2.0` (two literals kept
+  in sync). The 0.1.2 scope is now historical.
+- Tests: 159 per target (was 117); old 10-PGN tests updated to the strict and
+  sentinel contract; new replay, 126464 and new-PGN suites added.
+
+### Fixed
+- `Replay::finish` is now terminal and idempotent: a second call returns the same result without appending duplicate `IncompleteAtEof` diagnostics or re-evaluating requests.
+- Reassembler no longer leaves a phantom session after a one-frame (<= 6
+  payload bytes) 126464 transfer completes on its first frame.
+- `decode-frame` now enforces the classic CAN frame limit (0..8 data bytes) even for unknown PGNs, and rejects known Fast Packet PGNs because one frame is not a complete message; complete reassembled payloads still decode through `decode` or `replay`.
+- `Replay` per-interface reassemblers and evidence traces prevent a frame on
+  `can1` from filling a gap on `can0`, and a restarted session no longer
+  credits old fragment lines to the new transfer.
+- EOF no longer advances the clock; a request whose window has not closed is
+  `observation_insufficient`, not a definite no-reply.
+
+### Not done / not claimed
+- 0.2.0 has not been published to mooncakes.io (the published package is
+  0.1.2). No official NMEA certification claim.
+  Hardware, sockets, full J1939 TP, online address management and Web UI remain
+  out of scope.
+
 ## [0.1.2] - 2026-11-27
 
 Neither defect below is fixed by 0.1.1: that version is published and
@@ -61,36 +132,33 @@ layout, JSON envelope key or exit code was touched.
 
 ## [0.1.0] - 2026-11-12
 
-P0 complete (hackathon scope). Everything below is covered by 117 tests
-running green on wasm-gc, JS and native.
+Initial 10-PGN scope: 117 tests running on wasm-gc, JS and native.
 
 ### Added
 - Identifier layer: 29-bit CAN ID parse/construct, PDU1/PDU2 split,
-  PGN derivation, strict/lenient reserved-bit modes (ID-001..014).
+  PGN derivation, strict/lenient reserved-bit modes.
 - Frame layer: classic CAN frame with 0..8 byte invariant, canonical hex
-  codec (HEX-001..008).
+  codec.
 - Bits layer: bounded LSB-first BitReader/BitWriter, 1..64-bit windows,
-  signed/unsigned, structured bounds errors (BIT-001..010).
+  signed/unsigned, structured bounds errors.
 - Fast Packet sender: 9..223 bytes, declared-length headers, 0xFF final
-  padding, all-length round-trip (FPS-001..010).
+  padding, all-length round-trip.
 - Fast Packet reassembler: session state machine with bounded staging,
   idempotent duplicates, conflict rejection, restarts, injected clock,
-  expiring tombstones, session caps, at-most-once completion
-  (FPR-001..026).
+  expiring tombstones, session caps, at-most-once completion.
 - Codec/registry: FieldValue model (raw + physical), instance-scoped PGN
   registry, unknown-PGN passthrough, field-context errors.
 - Typed codecs for 59904, 60928, 126992, 126993, 126996, 127250, 128267,
   129025, 129026, 130306 with layouts pinned to canboat@6ce848c6 and
-  reference vectors in fixtures (PGN tests incl. Fast Packet end-to-end).
-- Deterministic simulator: "basic" scenario, virtual time steps
-  (SIM-001..006).
+  reference vectors in fixtures (including a Fast Packet end-to-end test).
+- Deterministic simulator: "basic" scenario with virtual time steps.
 - CLI: id / decode / decode-frame / fast-send / simulate / selftest with
-  plan-25 JSON envelopes and exit codes 0/2/3/4/6 (CLI-001..010).
+  JSON envelopes and exit codes 0/2/3/4/6.
 - CI: fmt/check/test gates on wasm-gc, js and native.
 - Docs: architecture, protocol scope, testing, PGN support matrix,
-  acceptance evidence, development log, AI usage, THIRD_PARTY pinning.
+  verification, and third-party pinning.
 
 ### Notes
-- Toolchain pinned at 0.1.20261104 via .moonbit-version.
+- Toolchain verified against 0.1.20261104 via .moonbit-version.
 - NA patterns and final-frame padding are documented engineering choices,
   not standard constants.

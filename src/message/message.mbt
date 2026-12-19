@@ -1,4 +1,4 @@
-// Complete message model (plan section 5.4).
+// Complete message model.
 //
 // Lives above identifier/protocol so that both the fast packet layer and
 // the codec layer can reference it without cycles.
@@ -52,13 +52,19 @@ pub fn Message::make(
           reason="single frame payload must be 0..8 bytes",
         )
       }
-    FastPacket =>
-      if len < FAST_PACKET_MIN || len > FAST_PACKET_MAX {
+    FastPacket => {
+      // PGN 126464 (PGN List) is a Fast Packet PGN whose reassembled
+      // payload may be shorter than 9 bytes (1 + 3n, 0 <= n <= 74). It
+      // keeps the Fast Packet transport in that case; every other PGN
+      // still needs 9..223 bytes.
+      let min_len = if id.pgn().value == 126464 { 1 } else { FAST_PACKET_MIN }
+      if len < min_len || len > FAST_PACKET_MAX {
         raise @protocol.InvalidFrameLength(
           length=len,
-          reason="fast packet payload must be 9..223 bytes",
+          reason="fast packet payload must be 9..223 bytes (126464: 1..223)",
         )
       }
+    }
   }
   if source_frame_count < 1 || source_frame_count > FAST_PACKET_MAX_FRAMES {
     raise @protocol.InvalidFrameLength(
@@ -74,12 +80,12 @@ pub fn Message::make(
 pub extend Message with @debug.Debug::{to_repr}
 
 ///|
-/// Fast Packet payload bounds (plan section 3.3).
+/// Fast Packet payload bounds.
 pub const FAST_PACKET_MIN : Int32 = 9
 
 ///|
 pub const FAST_PACKET_MAX : Int32 = 223
 
 ///|
-/// Maximum classic CAN frames per Fast Packet transfer (plan 3.3).
+/// Maximum classic CAN frames per Fast Packet transfer.
 pub const FAST_PACKET_MAX_FRAMES : Int32 = 32

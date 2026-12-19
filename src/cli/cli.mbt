@@ -1,10 +1,10 @@
-// Command implementations (plan sections 7.8, 25; T12).
+// Command implementations.
 //
 // Everything here is pure: argv-style arguments in, an Output value out.
 // The cmd/n2k main only maps Output to stdout/stderr/exit-code.
 
 ///|
-/// Exit codes (plan 25.8).
+/// Exit codes.
 pub const EXIT_OK : Int32 = 0
 
 ///|
@@ -91,6 +91,7 @@ pub fn run(args : Array[String]) -> Output {
     "decode-frame" => run_decode_frame(args)
     "fast-send" => run_fast_send(args)
     "simulate" => run_simulate(args)
+    "replay" => run_replay_unavailable(args)
     "selftest" => run_selftest(args)
     "help" | "--help" | "-h" => ok_text(help_text())
     other => usage_error(other, "unknown command '" + other + "'; try: help")
@@ -98,9 +99,9 @@ pub fn run(args : Array[String]) -> Output {
 }
 
 ///|
-/// P0 command list (plan 7.8).
+/// CLI command list.
 pub fn help_text() -> String {
-  "moonn2k - NMEA 2000 protocol toolkit (P0 commands)\n" +
+  "moonn2k - NMEA 2000 protocol toolkit\n" +
   "  id <hex>                                  explain a 29-bit CAN ID\n" +
   "  decode --pgn <n> --hex <hex> [--json]     decode a PGN payload\n" +
   "  decode-frame --id <hex> --data <hex>      decode one CAN frame\n" +
@@ -108,6 +109,7 @@ pub fn help_text() -> String {
   "                                            segment a payload into Fast Packet frames\n" +
   "  simulate --scenario basic [--step <ms>] [--json]\n" +
   "                                            run the deterministic scenario\n" +
+  "  replay --file <path> [--json]             replay a candump-style log\n" +
   "  selftest [--json]                         run internal consistency checks\n" +
   "  help                                      show this text"
 }
@@ -189,7 +191,7 @@ fn pad8(v : UInt32) -> String {
 }
 
 ///|
-/// `id <hex> [--json]` (plan CLI-001, 25.3).
+/// `id <hex> [--json]`.
 fn run_id(args : Array[String]) -> Output {
   let (flags, positional) = parse_flags(args, 1)
   if positional.length() < 1 {

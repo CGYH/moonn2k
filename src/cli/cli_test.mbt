@@ -1,11 +1,11 @@
-// CLI logic tests (plan section 8.4, CLI-001..CLI-010).
+// CLI logic tests.
 //
 // The CLI layer is pure: @cli.run(argv) -> Output. Exit codes and stream
 // separation are asserted here; cmd/n2k only maps them to the process.
 
 ///|
-/// CLI-001: id command normal output (JSON shape per plan 25.3).
-test "CLI-001 id command" {
+/// id command normal output.
+test "id command" {
   let out = @cli.run(["id", "0x18EAFFFE", "--json"])
   assert_eq(out.exit_code(), @cli.EXIT_OK)
   assert_true(out.stdout().contains("\"command\":\"id\""))
@@ -16,20 +16,20 @@ test "CLI-001 id command" {
 }
 
 ///|
-/// CLI-002: decode command normal output (plan 25.4).
-test "CLI-002 decode command" {
+/// decode command normal output.
+test "decode command" {
   let out = @cli.run([
     "decode", "--pgn", "129025", "--hex", "40a13120fa0cfbf9", "--json",
   ])
   assert_eq(out.exit_code(), @cli.EXIT_OK)
   assert_true(out.stdout().contains("\"name\":\"Position, Rapid Update\""))
-  assert_true(out.stdout().contains("\"value\":54.012346"))
+  assert_true(out.stdout().contains("\"value\":54.0123456"))
   assert_true(out.stdout().contains("\"payload_hex\":\"40a13120fa0cfbf9\""))
 }
 
 ///|
-/// CLI-003: decode-frame normal output.
-test "CLI-003 decode-frame command" {
+/// decode-frame normal output.
+test "decode-frame command" {
   let out = @cli.run([
     "decode-frame", "--id", "0x19F80196", "--data", "40a13120fa0cfbf9", "--json",
   ])
@@ -39,9 +39,9 @@ test "CLI-003 decode-frame command" {
 }
 
 ///|
-/// CLI-004: fast-send normal output (plan 25.5): declared length and
+/// fast-send normal output: declared length and
 /// frame geometry are part of the contract.
-test "CLI-004 fast-send command" {
+test "fast-send command" {
   let out = @cli.run([
     "fast-send", "--id", "0x19F80505", "--hex", "00112233445566778899aabbccddeeff",
     "--json",
@@ -53,8 +53,8 @@ test "CLI-004 fast-send command" {
 }
 
 ///|
-/// CLI-005: simulate --json is valid envelope JSON with stable keys.
-test "CLI-005 simulate json" {
+/// simulate --json is valid envelope JSON with stable keys.
+test "simulate json" {
   let out = @cli.run(["simulate", "--scenario", "basic", "--json"])
   assert_eq(out.exit_code(), @cli.EXIT_OK)
   assert_true(out.stdout().contains("\"scenario\":\"basic\""))
@@ -66,8 +66,8 @@ test "CLI-005 simulate json" {
 }
 
 ///|
-/// CLI-006: selftest passes with exit code 0.
-test "CLI-006 selftest" {
+/// selftest passes with exit code 0.
+test "selftest" {
   let out = @cli.run(["selftest"])
   assert_eq(out.exit_code(), @cli.EXIT_OK)
   assert_true(out.stdout().contains("selftest ok"))
@@ -77,8 +77,8 @@ test "CLI-006 selftest" {
 }
 
 ///|
-/// CLI-007: unknown command -> exit code 2, message on stderr.
-test "CLI-007 unknown command exit code" {
+/// unknown command -> exit code 2, message on stderr.
+test "unknown command exit code" {
   let out = @cli.run(["bogus"])
   assert_eq(out.exit_code(), @cli.EXIT_USAGE)
   assert_eq(out.stdout(), "")
@@ -87,8 +87,8 @@ test "CLI-007 unknown command exit code" {
 }
 
 ///|
-/// CLI-008: invalid hex -> exit code 3.
-test "CLI-008 invalid hex exit code" {
+/// invalid hex -> exit code 3.
+test "invalid hex exit code" {
   let out = @cli.run(["decode", "--pgn", "129025", "--hex", "zz"])
   assert_eq(out.exit_code(), @cli.EXIT_INPUT)
   assert_true(out.stderr().contains("\"code\":\"InvalidHex\""))
@@ -101,8 +101,8 @@ test "CLI-008 invalid hex exit code" {
 }
 
 ///|
-/// CLI-009: protocol errors go to stderr, never stdout.
-test "CLI-009 protocol error on stderr" {
+/// protocol errors go to stderr, never stdout.
+test "protocol error on stderr" {
   let out = @cli.run(["fast-send", "--id", "0x19F80505", "--hex", "00112233"])
   assert_eq(out.exit_code(), @cli.EXIT_PROTOCOL)
   assert_eq(out.stdout(), "")
@@ -111,8 +111,8 @@ test "CLI-009 protocol error on stderr" {
 }
 
 ///|
-/// CLI-010: help lists the P0 commands.
-test "CLI-010 help" {
+/// help lists the CLI commands.
+test "help" {
   let out = @cli.run(["help"])
   assert_eq(out.exit_code(), @cli.EXIT_OK)
   for
@@ -122,7 +122,7 @@ test "CLI-010 help" {
 }
 
 ///|
-/// JSON envelope shape (plan 25.1/25.2): tool, version, ok, diagnostics.
+/// JSON envelope shape: tool, version, ok, diagnostics.
 /// The version comes from the constant rather than a literal, so bumping the
 /// tool version does not silently rot this assertion.
 test "CLI envelope shape" {

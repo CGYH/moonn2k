@@ -23,7 +23,7 @@ jobs:
         with:
           path: ~/.moon
           key: moonbit-${{ runner.os }}-${{ hashFiles('.moonbit-version') }}
-      - name: Install pinned toolchain
+      - name: Install MoonBit toolchain
         run: bash .github/scripts/install-toolchain.sh
       - name: Format check
         run: moon fmt --check
@@ -42,7 +42,7 @@ jobs:
         with:
           path: ~/.moon
           key: moonbit-${{ runner.os }}-${{ hashFiles('.moonbit-version') }}
-      - name: Install pinned toolchain
+      - name: Install MoonBit toolchain
         run: bash .github/scripts/install-toolchain.sh
       - name: Check
         run: moon check --target ${{ matrix.target }} --deny-warn
@@ -61,7 +61,7 @@ jobs:
         with:
           path: ~/.moon
           key: moonbit-${{ runner.os }}-${{ hashFiles('.moonbit-version') }}
-      - name: Install pinned toolchain
+      - name: Install MoonBit toolchain
         run: bash .github/scripts/install-toolchain.sh
       - name: CLI selftest
         run: moon run cmd/n2k --target native -- selftest
@@ -73,3 +73,57 @@ jobs:
         run: moon run examples/basic_decode --target native
       - name: Run virtual_vessel example
         run: moon run examples/virtual_vessel --target native
+      - name: Replay assertions (demo, missing fragments, malformed, turn-demo)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, subprocess
+
+          def replay(path):
+              return subprocess.run(
+                  ["moon", "run", "cmd/n2k", "--target", "native", "--",
+                   "replay", "--file", path, "--json"],
+                  capture_output=True, text=True)
+
+          demo = replay("fixtures/replay/demo-23.log")
+          assert demo.returncode == 0, demo.stderr
+          dd = json.loads(demo.stdout)
+          data = dd["data"]
+          assert [m["pgn"] for m in data["messages"]] == [59904, 129025, 126996]
+          product = data["messages"][2]
+          assert product["line"] == 23
+          assert product["lines"] == [2] + list(range(5, 24)), product["lines"]
+          assert data["requests"][0]["status"] == "matched"
+          assert data["requests"][0]["product_line"] == 23
+          assert 3 not in data["requests"][0]["reply_lines"]
+
+          miss = replay("fixtures/replay/missing-5.log")
+          assert miss.returncode == 0, miss.stderr
+          md = json.loads(miss.stdout)["data"]
+          assert len(md["messages"]) == 2
+          eof = [g for g in md["diagnostics"] if g["code"] == "IncompleteAtEof"]
+          assert len(eof) == 1, eof
+          assert eof[0]["expected_frames"] == 20
+          assert eof[0]["missing_frames"] == [5]
+          assert len(eof[0]["received_frames"]) == 19
+          assert md["requests"][0]["status"] == "observation_insufficient"
+
+          bad = replay("fixtures/replay/malformed.log")
+          assert bad.returncode == 3, (bad.returncode, bad.stderr)
+          bd = json.loads(bad.stdout)
+          assert bd["ok"] is False
+          assert bd["error"]["code"] == "ReplayFormatErrors"
+          assert bd["data"]["messages"][0]["pgn"] == 59904
+
+          turn = replay("fixtures/replay/turn-demo.log")
+          assert turn.returncode == 0, turn.stderr
+          td = json.loads(turn.stdout)["data"]
+          assert [m["pgn"] for m in td["messages"]] == [127245, 127250, 127251, 127257]
+          by = {m["pgn"]: m for m in td["messages"]}
+          assert by[127245]["fields"]["Angle Order"]["value"] == 0.1
+          assert by[127250]["fields"]["Heading"]["value"] == 0.4369
+          assert by[127251]["fields"]["Rate"]["value"] == -0.01
+          assert by[127257]["fields"]["Pitch"]["value"] == -0.05
+          print("replay assertions ok")
+          PY

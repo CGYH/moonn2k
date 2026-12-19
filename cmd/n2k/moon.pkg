@@ -3,4 +3,9 @@ import {
   "moonbitlang/core/env",
 }
 
+#cfg(target="native")
+import {
+  "moonbitlang/core/async/fs",
+}
+
 pkgtype(kind: "executable")

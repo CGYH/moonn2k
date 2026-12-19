@@ -1,5 +1,5 @@
-// PGN codec tests (plan section 7.6: normal, min/max, NA, truncated,
-// round-trip, reference vector — per PGN).
+// PGN codec tests: normal, min/max, sentinel/NA, wrong length,
+// round-trip and reference vector for each PGN.
 //
 // Reference payload hex values come from fixtures/pgn-vectors.json,
 // hand-derived from the canboat@6ce848c6 field layouts.
@@ -51,7 +51,7 @@ fn raw_of(v : @codec.FieldValue) -> UInt64 raise {
 }
 
 ///|
-/// T09: 59904 ISO Request reference vector and round-trip.
+/// 59904 ISO Request reference vector and round-trip.
 test "PGN-59904 ISO Request" {
   let meta = @pgn.pgn_meta_iso_request()
   let payload = @frame.hex_to_bytes("14f001")
@@ -63,19 +63,20 @@ test "PGN-59904 ISO Request" {
     ("PGN requested", @codec.Unsigned(126996UL)),
   ])
   assert_eq(@frame.bytes_to_hex(encoded), "14f001")
-  // Truncation.
+  // Wrong length (2 bytes instead of 3): rejected before field decoding.
   let mut truncated = false
   try {
     let _ignored = decode_payload(meta, @frame.hex_to_bytes("14f0"))
   } catch {
-    @protocol.TruncatedField(pgn=59904, ..) => truncated = true
+    @protocol.InvalidPayloadLength(pgn=59904, expected=3, actual=2) =>
+      truncated = true
     _ => ()
   }
   assert_true(truncated)
 }
 
 ///|
-/// T09: 60928 ISO Address Claim NAME bit field round-trip.
+/// 60928 ISO Address Claim NAME bit field round-trip.
 test "PGN-60928 ISO Address Claim" {
   let meta = @pgn.pgn_meta_iso_address_claim()
   let payload = @frame.hex_to_bytes("64403f170a8278c1")
@@ -104,15 +105,17 @@ test "PGN-60928 ISO Address Claim" {
   let min_fields = decode_payload(meta, Bytes::makei(8, fn(_i) { b'\x00' }))
   assert_eq(raw_of(field_value(min_fields, "Unique Number")), 0UL)
   let max_fields = decode_payload(meta, Bytes::makei(8, fn(_i) { b'\xff' }))
-  assert_eq(raw_of(field_value(max_fields, "Manufacturer Code")), 0x7FFUL)
+  // Manufacturer Code 0x7FF is the declared UnknownValue sentinel.
+  assert_eq(field_value(max_fields, "Manufacturer Code"), @codec.NotAvailable)
 }
 
 ///|
-/// T09: 126992 System Time with date/time scaling and NA.
+/// 126992 System Time with date/time scaling and NA.
 test "PGN-126992 System Time" {
   let meta = @pgn.pgn_meta_system_time()
   let fields = decode_payload(meta, @frame.hex_to_bytes("ff00384a00ccbf19"))
-  assert_eq(raw_of(field_value(fields, "SID")), 255UL)
+  // SID 255 is the declared UnknownValue sentinel.
+  assert_eq(field_value(fields, "SID"), @codec.NotAvailable)
   assert_eq(raw_of(field_value(fields, "Date")), 19000UL)
   assert_eq(raw_of(field_value(fields, "Time")), 432000000UL)
   match field_value(fields, "Time").physical() {
@@ -136,7 +139,7 @@ test "PGN-126992 System Time" {
 }
 
 ///|
-/// T09: 126993 Heartbeat.
+/// 126993 Heartbeat.
 test "PGN-126993 Heartbeat" {
   let meta = @pgn.pgn_meta_heartbeat()
   let fields = decode_payload(meta, @frame.hex_to_bytes("e8032a3100000000"))
@@ -147,9 +150,11 @@ test "PGN-126993 Heartbeat" {
   }
   assert_eq(raw_of(field_value(fields, "Sequence Counter")), 42UL)
   match field_value(fields, "Controller 1 State") {
-    @codec.Bits(raw) => assert_eq(raw, 1UL)
-    _ => fail("expected Bits")
+    @codec.Lookup(1UL, Some("Error Passive")) => ()
+    _ => fail("expected Controller 1 State lookup Error Passive")
   }
+  // Equipment Status 3 is the declared UnknownValue sentinel.
+  assert_eq(field_value(fields, "Equipment Status"), @codec.NotAvailable)
   // Round-trip.
   let r = @registry.Registry::new()
   let encoded = r.encode_fields(meta, [
@@ -161,19 +166,20 @@ test "PGN-126993 Heartbeat" {
     ("Reserved (bits 30..64)", @codec.Bits(0UL)),
   ])
   assert_eq(@frame.bytes_to_hex(encoded), "e8032a3100000000")
-  // Truncation: 4 bytes cannot hold the 34-bit reserved tail read.
+  // Wrong length: 4 bytes for an 8-byte layout.
   let mut truncated = false
   try {
     let _ignored = decode_payload(meta, @frame.hex_to_bytes("e8032a31"))
   } catch {
-    @protocol.TruncatedField(..) => truncated = true
+    @protocol.InvalidPayloadLength(pgn=126993, expected=8, actual=4) =>
+      truncated = true
     _ => ()
   }
   assert_true(truncated)
 }
 
 ///|
-/// T10: 127250 Vessel Heading — normal, signed fields, lookup, NA,
+/// 127250 Vessel Heading — normal, signed fields, lookup, NA,
 /// min/max, truncation, round-trip, reference vector.
 test "PGN-127250 Vessel Heading" {
   let meta = @pgn.pgn_meta_vessel_heading()
@@ -206,19 +212,21 @@ test "PGN-127250 Vessel Heading" {
     ("Reserved (bits 58..64)", @codec.Bits(0UL)),
   ])
   assert_eq(@frame.bytes_to_hex(encoded), "4211116400ceff01")
-  // Truncation: 5-byte payload cannot fit Variation (bits 40..56).
+  // Wrong length: 5-byte payload for an 8-byte layout is rejected before
+  // field decoding.
   let mut truncated = false
   try {
     let _ignored = decode_payload(meta, @frame.hex_to_bytes("4211116400"))
   } catch {
-    @protocol.TruncatedField(pgn=127250, ..) => truncated = true
+    @protocol.InvalidPayloadLength(pgn=127250, expected=8, actual=5) =>
+      truncated = true
     _ => ()
   }
   assert_true(truncated)
 }
 
 ///|
-/// T10: 128267 Water Depth — 32-bit scaled depth, signed offset.
+/// 128267 Water Depth — 32-bit scaled depth, signed offset.
 test "PGN-128267 Water Depth" {
   let meta = @pgn.pgn_meta_water_depth()
   let fields = decode_payload(meta, @frame.hex_to_bytes("0c40e201001efb0a"))
@@ -248,7 +256,7 @@ test "PGN-128267 Water Depth" {
 }
 
 ///|
-/// T10: 129025 Position, Rapid Update — signed 1e-7 degrees, NA, round-trip.
+/// 129025 Position, Rapid Update — signed 1e-7 degrees, NA, round-trip.
 test "PGN-129025 Position Rapid" {
   let meta = @pgn.pgn_meta_position_rapid()
   let fields = decode_payload(meta, @frame.hex_to_bytes("40a13120fa0cfbf9"))
@@ -275,19 +283,20 @@ test "PGN-129025 Position Rapid" {
     ("Longitude", @codec.Signed(-100987654L)),
   ])
   assert_eq(@frame.bytes_to_hex(encoded), "40a13120fa0cfbf9")
-  // Truncation.
+  // Wrong length: 5 bytes for an 8-byte layout.
   let mut truncated = false
   try {
     let _ignored = decode_payload(meta, @frame.hex_to_bytes("40a13120fa"))
   } catch {
-    @protocol.TruncatedField(pgn=129025, ..) => truncated = true
+    @protocol.InvalidPayloadLength(pgn=129025, expected=8, actual=5) =>
+      truncated = true
     _ => ()
   }
   assert_true(truncated)
 }
 
 ///|
-/// T10: 129026 COG & SOG, Rapid Update.
+/// 129026 COG & SOG, Rapid Update.
 test "PGN-129026 COG SOG Rapid" {
   let meta = @pgn.pgn_meta_cog_sog_rapid()
   let fields = decode_payload(meta, @frame.hex_to_bytes("4d003930fa000000"))
@@ -320,7 +329,7 @@ test "PGN-129026 COG SOG Rapid" {
 }
 
 ///|
-/// T10: 130306 Wind Data — speed, angle, 3-bit reference lookup.
+/// 130306 Wind Data — speed, angle, 3-bit reference lookup.
 test "PGN-130306 Wind Data" {
   let meta = @pgn.pgn_meta_wind_data()
   let fields = decode_payload(meta, @frame.hex_to_bytes("c852035c3d020000"))
@@ -332,7 +341,7 @@ test "PGN-130306 Wind Data" {
   }
   assert_eq(raw_of(field_value(fields, "Wind Angle")), 15708UL)
   match field_value(fields, "Reference") {
-    @codec.Lookup(2UL, Some("Apparent (Relative to vessel centerline)")) => ()
+    @codec.Lookup(2UL, Some("Apparent")) => ()
     _ => fail("unexpected reference")
   }
   // NA.
@@ -352,7 +361,7 @@ test "PGN-130306 Wind Data" {
 }
 
 ///|
-/// T11: 126996 Product Information — 134-byte payload with text fields.
+/// 126996 Product Information — 134-byte payload with text fields.
 test "PGN-126996 Product Information" {
   let meta = @pgn.pgn_meta_product_info()
   assert_eq(meta.length, 134)
@@ -390,7 +399,7 @@ test "PGN-126996 Product Information" {
   ])
   assert_eq(@frame.bytes_to_hex(encoded), hex)
   // The 134-byte reference payload itself must decode; a 100-byte cut
-  // must fail with TruncatedField.
+  // must fail with InvalidPayloadLength.
   let mut truncated = false
   try {
     let _ignored = decode_payload(
@@ -398,27 +407,29 @@ test "PGN-126996 Product Information" {
       @frame.hex_to_bytes(hex[:200].to_owned()),
     )
   } catch {
-    @protocol.TruncatedField(..) => truncated = true
+    @protocol.InvalidPayloadLength(pgn=126996, expected=134, actual=100) =>
+      truncated = true
     _ => ()
   }
   assert_true(truncated)
 }
 
 ///|
-/// @registry.Registry contains exactly the P0 support set.
+/// @registry.Registry contains exactly the supported PGN set.
 test "PGN default registry support matrix" {
   let r = @pgn.default_registry()
   let supported = r.supported()
-  assert_eq(supported.length(), 10)
-  assert_eq(supported[0].pgn, 59904)
-  assert_eq(supported[1].pgn, 60928)
-  assert_eq(supported[4].pgn, 126996)
-  assert_eq(supported[4].transport, @registry.FastPacket)
-  assert_eq(supported[9].pgn, 130306)
+  assert_eq(supported.length(), 20)
+  assert_eq(supported[0].pgn, 59392)
+  assert_eq(supported[1].pgn, 59904)
+  assert_eq(supported[6].pgn, 126996)
+  assert_eq(supported[6].transport, @registry.FastPacket)
+  assert_eq(supported[3].pgn, 126464)
+  assert_eq(supported[19].pgn, 130306)
 }
 
 ///|
-/// T11: Product Information end-to-end — typed encode, Fast Packet
+/// Product Information end-to-end — typed encode, Fast Packet
 /// segmentation, shuffled ingest, reassembly and typed decode.
 test "PGN-126996 fast packet end-to-end" {
   let meta = @pgn.pgn_meta_product_info()

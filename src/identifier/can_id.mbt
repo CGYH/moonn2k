@@ -1,4 +1,4 @@
-// Extended 29-bit CAN identifier model for NMEA 2000 (plan section 3.2).
+// Extended 29-bit CAN identifier model for NMEA 2000.
 //
 // Layout (bits 31..29 unused, bits 28..0 carry the 29-bit identifier):
 //   priority         bits 28..26 (3 bits, 0 = highest priority)
@@ -26,7 +26,6 @@ pub const PDU2_MIN_PF : Int32 = 240
 
 ///|
 /// Extended 29-bit CAN identifier.
-///
 /// Construct only via `from_raw`, `from_raw_strict` or `make`; the `raw`
 /// field is readable everywhere but constructible only inside this package,
 /// so every public constructor validates its input.
@@ -37,7 +36,6 @@ pub struct CanId {
 
 ///|
 /// Parse a raw identifier in lenient mode.
-///
 /// Rejects values outside the 29-bit range. The reserved bit is preserved
 /// as-is; use `from_raw_strict` to reject reserved-bit usage and
 /// `diagnostics` to inspect lenient-mode findings.
@@ -159,7 +157,7 @@ pub fn CanId::destination(self : CanId) -> Int32? {
 }
 
 ///|
-/// Compute the parameter group number for this identifier (plan 3.2):
+/// Compute the parameter group number for this identifier:
 /// `pgn = (dp << 16) | (pf << 8) | (pf >= 240 ? ps : 0)`.
 pub fn CanId::pgn(self : CanId) -> Pgn {
   let pf = self.pdu_format()
@@ -179,8 +177,7 @@ pub fn CanId::pgn(self : CanId) -> Pgn {
 }
 
 ///|
-/// Non-fatal findings for this identifier in lenient mode (plan 3.2:
-/// "解析层保留信息，宽松模式可以带诊断接受"). Currently reports a set
+/// Non-fatal findings for this identifier in lenient mode. Currently reports a set
 /// reserved bit; future checks may add more findings without breaking
 /// the API.
 pub fn CanId::diagnostics(self : CanId) -> Array[@protocol.Diagnostic] {

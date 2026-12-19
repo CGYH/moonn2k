@@ -1,4 +1,4 @@
-// Fast Packet reassembler tests (plan section 8.4, FPR-001..FPR-026).
+// Fast Packet reassembler tests.
 
 ///|
 /// Re-ingest helper: feed frames in order, advancing virtual time by 10 ms
@@ -88,8 +88,8 @@ fn make_frame(
 }
 
 ///|
-/// FPR-001: sequential delivery completes.
-test "FPR-001 sequential completion" {
+/// sequential delivery completes.
+test "sequential completion" {
   let id = id_for(126996, 150)
   let payload = pattern_payload(13)
   let frames = @fast_packet.segment(id, payload, 3)
@@ -104,14 +104,14 @@ test "FPR-001 sequential completion" {
       assert_eq(m.source_frame_count, 2)
       assert_eq(m.transport, @message.FastPacket)
     }
-    None => fail("FPR-001: no completion")
+    None => fail("no completion")
   }
   assert_eq(re.session_count(), 0)
 }
 
 ///|
-/// FPR-002: reverse order (later frames first) still completes.
-test "FPR-002 reverse order completion" {
+/// reverse order (later frames first) still completes.
+test "reverse order completion" {
   let id = id_for(126996, 150)
   let payload = pattern_payload(13)
   let frames = @fast_packet.segment(id, payload, 3)
@@ -127,8 +127,8 @@ test "FPR-002 reverse order completion" {
 }
 
 ///|
-/// FPR-003: middle frame last completes (3-frame transfer).
-test "FPR-003 middle frame out of order" {
+/// middle frame last completes (3-frame transfer).
+test "middle frame out of order" {
   let id = id_for(126996, 150)
   let payload = pattern_payload(20)
   let frames = @fast_packet.segment(id, payload, 1)
@@ -142,9 +142,9 @@ test "FPR-003 middle frame out of order" {
 }
 
 ///|
-/// FPR-004: byte-identical duplicate frames are idempotent (no second
+/// byte-identical duplicate frames are idempotent (no second
 /// completion, no state corruption).
-test "FPR-004 identical duplicates idempotent" {
+test "identical duplicates idempotent" {
   let id = id_for(126996, 150)
   let payload = pattern_payload(13)
   let frames = @fast_packet.segment(id, payload, 3)
@@ -161,9 +161,9 @@ test "FPR-004 identical duplicates idempotent" {
 }
 
 ///|
-/// FPR-005: same frame number with different payload conflicts and the
+/// same frame number with different payload conflicts and the
 /// original data is not overwritten.
-test "FPR-005 conflicting duplicate rejected" {
+test "conflicting duplicate rejected" {
   let id = id_for(126996, 150)
   let payload = pattern_payload(20)
   let frames = @fast_packet.segment(id, payload, 1)
@@ -185,7 +185,7 @@ test "FPR-005 conflicting duplicate rejected" {
   let mut conflict = false
   match re.ingest(corrupted, 20) {
     Rejected(ConflictingDuplicateFrame(..)) => conflict = true
-    _ => fail("FPR-005: expected ConflictingDuplicateFrame")
+    _ => fail("expected ConflictingDuplicateFrame")
   }
   assert_true(conflict)
   // The genuine final frame still completes with the original payload.
@@ -193,14 +193,14 @@ test "FPR-005 conflicting duplicate rejected" {
   match find_completed(events) {
     Some(m) =>
       assert_eq(@frame.bytes_to_hex(m.payload), @frame.bytes_to_hex(payload))
-    None => fail("FPR-005: original data lost after conflict")
+    None => fail("original data lost after conflict")
   }
 }
 
 ///|
-/// FPR-006: later frames before the first frame are staged, then the first
+/// later frames before the first frame are staged, then the first
 /// frame completes the session.
-test "FPR-006 missing first frame staging" {
+test "missing first frame staging" {
   let id = id_for(126996, 150)
   let payload = pattern_payload(13)
   let frames = @fast_packet.segment(id, payload, 3)
@@ -216,13 +216,13 @@ test "FPR-006 missing first frame staging" {
   match e2 {
     Completed(m) =>
       assert_eq(@frame.bytes_to_hex(m.payload), @frame.bytes_to_hex(payload))
-    _ => fail("FPR-006: expected immediate completion after first frame")
+    _ => fail("expected immediate completion after first frame")
   }
 }
 
 ///|
-/// FPR-007: a missing middle frame prevents completion until it arrives.
-test "FPR-007 missing middle frame blocks completion" {
+/// a missing middle frame prevents completion until it arrives.
+test "missing middle frame blocks completion" {
   let id = id_for(126996, 150)
   let payload = pattern_payload(20)
   let frames = @fast_packet.segment(id, payload, 1)
@@ -236,8 +236,8 @@ test "FPR-007 missing middle frame blocks completion" {
 }
 
 ///|
-/// FPR-008: extra frames beyond the declared geometry are rejected.
-test "FPR-008 extra frame rejected" {
+/// extra frames beyond the declared geometry are rejected.
+test "extra frame rejected" {
   let id = id_for(126996, 150)
   let payload = pattern_payload(20)
   let frames = @fast_packet.segment(id, payload, 1)
@@ -253,8 +253,8 @@ test "FPR-008 extra frame rejected" {
 }
 
 ///|
-/// FPR-009: frame counter beyond the expected count is rejected.
-test "FPR-009 frame counter out of range" {
+/// frame counter beyond the expected count is rejected.
+test "frame counter out of range" {
   let id = id_for(126996, 150)
   let payload = pattern_payload(13)
   let frames = @fast_packet.segment(id, payload, 3)
@@ -269,8 +269,8 @@ test "FPR-009 frame counter out of range" {
 }
 
 ///|
-/// FPR-010: declared length 8 is rejected.
-test "FPR-010 declared length 8 rejected" {
+/// declared length 8 is rejected.
+test "declared length 8 rejected" {
   let id = id_for(126996, 150)
   let re = @fast_packet.FastPacketReassembler::new(
     @fast_packet.ReassemblyConfig::default(),
@@ -293,8 +293,8 @@ test "FPR-010 declared length 8 rejected" {
 }
 
 ///|
-/// FPR-011: declared length 224 is rejected.
-test "FPR-011 declared length 224 rejected" {
+/// declared length 224 is rejected.
+test "declared length 224 rejected" {
   let id = id_for(126996, 150)
   let re = @fast_packet.FastPacketReassembler::new(
     @fast_packet.ReassemblyConfig::default(),
@@ -316,8 +316,8 @@ test "FPR-011 declared length 224 rejected" {
 }
 
 ///|
-/// FPR-012: a short first frame is rejected.
-test "FPR-012 short first frame rejected" {
+/// a short first frame is rejected.
+test "short first frame rejected" {
   let id = id_for(126996, 150)
   let re = @fast_packet.FastPacketReassembler::new(
     @fast_packet.ReassemblyConfig::default(),
@@ -328,8 +328,8 @@ test "FPR-012 short first frame rejected" {
 }
 
 ///|
-/// FPR-013: a non-final frame carrying fewer than 7 payload bytes.
-test "FPR-013 short non-final frame rejected" {
+/// a non-final frame carrying fewer than 7 payload bytes.
+test "short non-final frame rejected" {
   let id = id_for(126996, 150)
   let payload = pattern_payload(20)
   let frames = @fast_packet.segment(id, payload, 1)
@@ -344,8 +344,8 @@ test "FPR-013 short non-final frame rejected" {
 }
 
 ///|
-/// FPR-014: a final frame shorter than the declared remainder is rejected.
-test "FPR-014 short final frame rejected" {
+/// a final frame shorter than the declared remainder is rejected.
+test "short final frame rejected" {
   let id = id_for(126996, 150)
   let payload = pattern_payload(20)
   let frames = @fast_packet.segment(id, payload, 1)
@@ -360,8 +360,8 @@ test "FPR-014 short final frame rejected" {
 }
 
 ///|
-/// FPR-015: sessions with different sources are isolated.
-test "FPR-015 different sources isolated" {
+/// sessions with different sources are isolated.
+test "different sources isolated" {
   let id_a = id_for(126996, 10)
   let id_b = id_for(126996, 20)
   let payload = pattern_payload(13)
@@ -381,8 +381,8 @@ test "FPR-015 different sources isolated" {
 }
 
 ///|
-/// FPR-016: sessions with different PGNs are isolated.
-test "FPR-016 different PGNs isolated" {
+/// sessions with different PGNs are isolated.
+test "different PGNs isolated" {
   let id_p1 = id_for(126996, 150)
   let id_p2 = id_for(130306, 150)
   let payload = pattern_payload(13)
@@ -399,8 +399,8 @@ test "FPR-016 different PGNs isolated" {
 }
 
 ///|
-/// FPR-017: sessions with different sequence ids are isolated.
-test "FPR-017 different sequence ids isolated" {
+/// sessions with different sequence ids are isolated.
+test "different sequence ids isolated" {
   let id = id_for(126996, 150)
   let payload = pattern_payload(13)
   let re = @fast_packet.FastPacketReassembler::new(
@@ -416,9 +416,9 @@ test "FPR-017 different sequence ids isolated" {
 }
 
 ///|
-/// FPR-018: a different first frame on a live session restarts it; the old
+/// a different first frame on a live session restarts it; the old
 /// transfer never completes with mixed data.
-test "FPR-018 new first frame restarts session" {
+test "new first frame restarts session" {
   let id = id_for(126996, 150)
   let payload_a = pattern_payload(20)
   let payload_b = pattern_payload(13)
@@ -436,7 +436,7 @@ test "FPR-018 new first frame restarts session" {
       restarted = true
       assert_eq(info.frames_received, 2)
     }
-    _ => fail("FPR-018: expected Restarted event")
+    _ => fail("expected Restarted event")
   }
   assert_true(restarted)
   assert_eq(re.session_count(), 1)
@@ -444,13 +444,13 @@ test "FPR-018 new first frame restarts session" {
   match find_completed(events) {
     Some(m) =>
       assert_eq(@frame.bytes_to_hex(m.payload), @frame.bytes_to_hex(payload_b))
-    None => fail("FPR-018: restarted session did not complete")
+    None => fail("restarted session did not complete")
   }
 }
 
 ///|
-/// FPR-019: sessions expire exactly at the configured timeout, not before.
-test "FPR-019 timeout expiry" {
+/// sessions expire exactly at the configured timeout, not before.
+test "timeout expiry" {
   let id = id_for(126996, 150)
   let payload = pattern_payload(13)
   let frames = @fast_packet.segment(id, payload, 3)
@@ -474,9 +474,9 @@ test "FPR-019 timeout expiry" {
 }
 
 ///|
-/// FPR-020: completion is reported at most once; replaying all frames after
+/// completion is reported at most once; replaying all frames after
 /// completion yields no second Completed event.
-test "FPR-020 completion at most once" {
+test "completion at most once" {
   let id = id_for(126996, 150)
   let payload = pattern_payload(13)
   let frames = @fast_packet.segment(id, payload, 3)
@@ -490,9 +490,9 @@ test "FPR-020 completion at most once" {
 }
 
 ///|
-/// FPR-021: hitting the session cap rejects new sessions without evicting
+/// hitting the session cap rejects new sessions without evicting
 /// healthy ones.
-test "FPR-021 session limit enforced" {
+test "session limit enforced" {
   let id_a = id_for(126996, 10)
   let id_b = id_for(126996, 20)
   let config : @fast_packet.ReassemblyConfig = {
@@ -507,7 +507,7 @@ test "FPR-021 session limit enforced" {
   let _ = re.ingest(frames_a[0], 0)
   match re.ingest(frames_b[0], 10) {
     Rejected(SessionLimitExceeded(limit=1)) => ()
-    _ => fail("FPR-021: expected SessionLimitExceeded")
+    _ => fail("expected SessionLimitExceeded")
   }
   // Original session survives.
   let events = ingest_all(re, [frames_a[1]], 20)
@@ -515,8 +515,8 @@ test "FPR-021 session limit enforced" {
 }
 
 ///|
-/// FPR-022: a completed session releases its slot.
-test "FPR-022 completed session released" {
+/// a completed session releases its slot.
+test "completed session released" {
   let id = id_for(126996, 150)
   let payload = pattern_payload(13)
   let frames = @fast_packet.segment(id, payload, 3)
@@ -534,8 +534,8 @@ test "FPR-022 completed session released" {
 }
 
 ///|
-/// FPR-023: clear() drops sessions and tombstones.
-test "FPR-023 clear state" {
+/// clear() drops sessions and tombstones.
+test "clear state" {
   let id = id_for(126996, 150)
   let payload = pattern_payload(13)
   let frames = @fast_packet.segment(id, payload, 3)
@@ -552,8 +552,8 @@ test "FPR-023 clear state" {
 }
 
 ///|
-/// FPR-024: 223-byte boundary transfer end-to-end.
-test "FPR-024 223-byte boundary" {
+/// 223-byte boundary transfer end-to-end.
+test "223-byte boundary" {
   let id = id_for(126996, 150)
   let payload = pattern_payload(223)
   let frames = @fast_packet.segment(id, payload, 7)
@@ -565,14 +565,14 @@ test "FPR-024 223-byte boundary" {
   match find_completed(events) {
     Some(m) =>
       assert_eq(@frame.bytes_to_hex(m.payload), @frame.bytes_to_hex(payload))
-    None => fail("FPR-024: no completion")
+    None => fail("no completion")
   }
 }
 
 ///|
-/// FPR-025: staging without a first frame is bounded and rejected beyond
+/// staging without a first frame is bounded and rejected beyond
 /// the cap.
-test "FPR-025 bounded staging" {
+test "bounded staging" {
   let id = id_for(126996, 150)
   let config : @fast_packet.ReassemblyConfig = {
     timeout_ms: 1000,
@@ -586,14 +586,14 @@ test "FPR-025 bounded staging" {
   assert_eq(re.session_count(), 1)
   match re.ingest(make_frame(id, 0, 3, b"\x21\x22\x23\x24\x25\x26\x27"), 30) {
     Rejected(UnexpectedFastFrame(..)) => ()
-    _ => fail("FPR-025: expected staging overflow rejection")
+    _ => fail("expected staging overflow rejection")
   }
 }
 
 ///|
-/// FPR-026: a completed transfer leaves a tombstone that suppresses the
+/// a completed transfer leaves a tombstone that suppresses the
 /// identical first frame and its own late frames; the tombstone ages out.
-test "FPR-026 tombstone suppresses late replay" {
+test "tombstone suppresses late replay" {
   let id = id_for(126996, 150)
   let payload = pattern_payload(13)
   let frames = @fast_packet.segment(id, payload, 3)

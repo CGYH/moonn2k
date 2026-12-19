@@ -1,4 +1,4 @@
-// BitWriter tests (plan section 8.4, BIT-009..BIT-010).
+// BitWriter tests.
 
 ///|
 /// Low-`bits`-bit mask as a UInt64 (all ones for 64).
@@ -11,8 +11,8 @@ fn mask_for(bits : Int32) -> UInt64 {
 }
 
 ///|
-/// BIT-009: writing one field does not disturb neighbouring bits.
-test "BIT-009 write preserves neighbouring bits" {
+/// writing one field does not disturb neighbouring bits.
+test "write preserves neighbouring bits" {
   let writer = @bits.BitWriter::new(4)
   // Fill buffer with 0xAA..., then patch a 4-bit window in the middle.
   writer.write_uint(offset=0, bits=32, 0xAAAAAAAAUL)
@@ -31,8 +31,8 @@ test "BIT-009 write preserves neighbouring bits" {
 }
 
 ///|
-/// BIT-010: deterministic pseudo-random write/read round-trips.
-test "BIT-010 random write/read round-trip" {
+/// deterministic pseudo-random write/read round-trips.
+test "random write/read round-trip" {
   // Fixed-seed LCG keeps the test deterministic (no real randomness).
   let mut seed : UInt64 = 0x2545F4914F6CDD1DUL
   for _trial in 0..<50 {

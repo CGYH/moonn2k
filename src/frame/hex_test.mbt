@@ -1,4 +1,4 @@
-// Hex and frame tests (plan section 8.4, HEX-001..HEX-008).
+// Hex and frame tests.
 
 ///|
 fn test_id() -> @identifier.CanId raise @protocol.ProtocolError {
@@ -6,8 +6,8 @@ fn test_id() -> @identifier.CanId raise @protocol.ProtocolError {
 }
 
 ///|
-/// HEX-001: empty payload round-trips through both directions.
-test "HEX-001 empty payload" {
+/// empty payload round-trips through both directions.
+test "empty payload" {
   let empty = @frame.hex_to_bytes("")
   assert_eq(@frame.bytes_to_hex(empty), "")
   let frame = @frame.CanFrame::from_hex(test_id(), "")
@@ -16,16 +16,16 @@ test "HEX-001 empty payload" {
 }
 
 ///|
-/// HEX-002: full 8-byte payload is accepted.
-test "HEX-002 eight bytes accepted" {
+/// full 8-byte payload is accepted.
+test "eight bytes accepted" {
   let frame = @frame.CanFrame::from_hex(test_id(), "0011223344556677")
   assert_eq(frame.data.length(), 8)
   assert_eq(frame.to_hex(), "0011223344556677")
 }
 
 ///|
-/// HEX-003: nine bytes are rejected with InvalidFrameLength.
-test "HEX-003 nine bytes rejected" {
+/// nine bytes are rejected with InvalidFrameLength.
+test "nine bytes rejected" {
   let mut got_length_error = false
   let mut reported_length = 0
   try {
@@ -42,8 +42,8 @@ test "HEX-003 nine bytes rejected" {
 }
 
 ///|
-/// HEX-004: odd digit count is rejected with InvalidHex.
-test "HEX-004 odd length rejected" {
+/// odd digit count is rejected with InvalidHex.
+test "odd length rejected" {
   let mut got_hex_error = false
   try {
     let _ignored = @frame.hex_to_bytes("001")
@@ -55,8 +55,8 @@ test "HEX-004 odd length rejected" {
 }
 
 ///|
-/// HEX-005: non-hex characters are rejected with InvalidHex.
-test "HEX-005 invalid character rejected" {
+/// non-hex characters are rejected with InvalidHex.
+test "invalid character rejected" {
   for bad in ["00zz", "0x11", "ab,cd", "ab-cd", "ab;cd", "ab\ncd"] {
     let mut rejected = false
     try {
@@ -70,23 +70,23 @@ test "HEX-005 invalid character rejected" {
 }
 
 ///|
-/// HEX-006: any input case; output is always canonical lowercase.
-test "HEX-006 case normalization" {
+/// any input case; output is always canonical lowercase.
+test "case normalization" {
   assert_eq(@frame.bytes_to_hex(@frame.hex_to_bytes("AaBbCcDd")), "aabbccdd")
   let frame = @frame.CanFrame::from_hex(test_id(), "AaBbCcDd")
   assert_eq(frame.to_hex(), "aabbccdd")
 }
 
 ///|
-/// HEX-007: spaces and colons are accepted as separators on input.
-test "HEX-007 allowed separators" {
+/// spaces and colons are accepted as separators on input.
+test "allowed separators" {
   assert_eq(@frame.bytes_to_hex(@frame.hex_to_bytes("00 11:22")), "001122")
   assert_eq(@frame.bytes_to_hex(@frame.hex_to_bytes(":aa:bb:")), "aabb")
 }
 
 ///|
-/// HEX-008: other separators are rejected on input (comma, dash, semicolon).
-test "HEX-008 disallowed separators rejected" {
+/// other separators are rejected on input (comma, dash, semicolon).
+test "disallowed separators rejected" {
   let mut rejected = 0
   for bad in ["00,11", "00-11", "00;11", "00_11"] {
     try {

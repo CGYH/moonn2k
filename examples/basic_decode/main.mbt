@@ -1,6 +1,5 @@
 ///|
 /// Renders one decoded field as `<raw> -> <physical>`.
-///
 /// Scaled fields keep the signed value the layout declared, so a negative
 /// longitude does not print as its two's-complement unsigned bit pattern.
 /// Fixed formatting comes from `@cli.format_double` rather than a second
@@ -21,7 +20,6 @@ fn describe(field_value : @codec.FieldValue) -> String {
 
 ///|
 /// Minimal end-to-end example: one CAN frame in, named physical quantities out.
-///
 /// Input : the identifier and the 8 payload bytes fixed below; this pair is a
 ///         verified reference vector for PGN 129025 (Position, Rapid Update).
 /// Output: the PGN derived from the identifier, then one line per field.

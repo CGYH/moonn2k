@@ -1,11 +1,10 @@
-// Fast Packet reassembler: bounded, deterministic, injected clock
-// (plan sections 3.3, 3.4, 5.7, T06/T07).
+// Fast Packet reassembler: bounded, deterministic, injected clock.
 //
 // Session key: (pgn, source, destination, sequence_id).
 // States: AwaitingFirstFrame (later frames arrive first, bounded staging)
 // and Active (first frame seen, declared length known).
 //
-// Fixed policies (T07):
+// Fixed policies:
 //   identical duplicate frame      -> idempotent ignore with diagnostic
 //   same frame number, other bytes -> ConflictingDuplicateFrame, no overwrite
 //   new first frame on same key    -> session restart, old never completes
@@ -18,11 +17,11 @@
 //                                     the same first frame
 
 ///|
-/// Reassembler configuration (plan 3.4: every value is project policy).
+/// Reassembler configuration.
 #derive(@debug.Debug)
 pub(all) struct ReassemblyConfig {
   /// Inactivity timeout in milliseconds. Project default 1000, NOT a
-  /// standard constant (plan 3.4).
+  /// standard constant.
   timeout_ms : Int32
   /// Maximum concurrent sessions, including AwaitingFirstFrame staging.
   max_sessions : Int32
@@ -38,7 +37,7 @@ pub extend ReassemblyConfig with @debug.Debug::{to_repr}
 
 ///|
 /// Project-default configuration: 1000 ms timeout, 32 sessions, 32 staged
-/// frames, 16 tombstones. Values are engineering choices (plan 3.4).
+/// frames, 16 tombstones. Values are engineering choices.
 pub fn ReassemblyConfig::default() -> ReassemblyConfig {
   {
     timeout_ms: 1000,
@@ -66,6 +65,12 @@ pub extend SessionInfo with @debug.Debug::{to_repr}
 
 ///|
 /// Report of a session removed by `expire`.
+/// A partial session reports the frame counters it actually observed and,
+/// when the first frame was seen, the expected count and the missing set
+/// (counter set difference, never a guess from a count). A session still
+/// awaiting its first frame reports observed staged counters with
+/// `expected_frames = None`. Tombstone ageing entries are marked with
+/// `is_tombstone = true` and must not be counted as packet loss.
 #derive(@debug.Debug)
 pub(all) struct ExpiredSession {
   pgn : Int32
@@ -74,6 +79,11 @@ pub(all) struct ExpiredSession {
   sequence_id : Int32
   frames_received : Int32
   had_first_frame : Bool
+  expected_frames : Int32?
+  /// Observed frame counters in ascending order.
+  received_frames : Array[Int32]
+  /// Expected counters not observed (empty when the total is unknown).
+  missing_frames : Array[Int32]
   /// True when this entry is a completion tombstone ageing out.
   is_tombstone : Bool
 }
@@ -170,7 +180,7 @@ pub fn FastPacketReassembler::session_count(
 }
 
 ///|
-/// Drop every session and tombstone (plan FPR-023).
+/// Drop every session and tombstone.
 pub fn FastPacketReassembler::clear(self : FastPacketReassembler) -> Unit {
   self.sessions.clear()
   self.tombstones.clear()
@@ -198,13 +208,26 @@ fn key_of(id : @identifier.CanId, sequence_id : Int32) -> SessionKey {
 }
 
 ///|
+/// PGN 126464 (PGN List) keeps the Fast Packet transport even when the
+/// reassembled payload is 1..8 bytes (1 + 3n). Every other PGN needs
+/// 9..223 bytes.
+fn allows_small_fast_packet(pgn : Int32) -> Bool {
+  pgn == 126464
+}
+
+///|
 fn Session::session_info(self : Session) -> SessionInfo {
+  let received = if self.expected_frames >= 0 {
+    self.count_received()
+  } else {
+    self.staged.length()
+  }
   {
     pgn: self.key.pgn,
     source: self.key.source,
     destination: self.key.destination,
     sequence_id: self.key.sequence_id,
-    frames_received: self.count_received(),
+    frames_received: received,
     expected_frames: if self.expected_frames >= 0 {
       Some(self.expected_frames)
     } else {
@@ -374,7 +397,7 @@ fn new_session(key : SessionKey, now_ms : Int32) -> Session {
 
 ///|
 /// Assemble and complete a session exactly once: remove the session and
-/// record a tombstone (plan FPR-020/022/026).
+/// record a tombstone.
 fn FastPacketReassembler::complete_session(
   self : FastPacketReassembler,
   s : Session,
@@ -405,8 +428,15 @@ fn FastPacketReassembler::activate_session(
   now_ms : Int32,
 ) -> ReassemblyEvent {
   let key = s.key
-  if declared < @message.FAST_PACKET_MIN || declared > @message.FAST_PACKET_MAX {
-    return reject("declared length outside 9..223", key, 0)
+  let min_len = if allows_small_fast_packet(key.pgn) {
+    1
+  } else {
+    @message.FAST_PACKET_MIN
+  }
+  if declared < min_len || declared > @message.FAST_PACKET_MAX {
+    return reject(
+      "declared length outside the allowed Fast Packet range", key, 0,
+    )
   }
   if first_payload.length() < 6 {
     return reject("first frame must carry 6 payload bytes", key, 0)
@@ -417,7 +447,8 @@ fn FastPacketReassembler::activate_session(
   s.received = FixedArray::make(s.expected_frames, false)
   s.first_payload = first_payload
   s.received[0] = true
-  for i in 0..<6 {
+  let first_copy = if declared < 6 { declared } else { 6 }
+  for i in 0..<first_copy {
     s.payload[i] = first_payload.at(i)
   }
   // Fold staged frames in ascending frame counter order; invalid staged
@@ -449,7 +480,7 @@ fn FastPacketReassembler::ingest_first(
   }
   let declared = data.at(1).to_int()
   let first_payload = Bytes::makei(6, fn(i) { data.at(2 + i) })
-  // Late replay of a completed transfer: suppress via tombstone (FPR-026).
+  // Late replay of a completed transfer: suppress via tombstone.
   if self.is_tombstoned_first(key, declared, first_payload) {
     return ReassemblyEvent::IgnoredDuplicate(
       fast_diagnostic(
@@ -477,6 +508,7 @@ fn FastPacketReassembler::ingest_first(
         )
         match event {
           ReassemblyEvent::Rejected(_) => event
+          ReassemblyEvent::Completed(_) => event
           _ => {
             let _ = self.sessions.set(key, fresh)
             ReassemblyEvent::Restarted(previous)
@@ -506,6 +538,7 @@ fn FastPacketReassembler::ingest_first(
       let event = self.activate_session(s, id, declared, first_payload, now_ms)
       match event {
         ReassemblyEvent::Rejected(_) => event
+        ReassemblyEvent::Completed(_) => event
         _ => {
           let _ = self.sessions.set(key, s)
           event
@@ -533,7 +566,7 @@ fn FastPacketReassembler::ingest_later(
         return self.ingest_later_staging(s, frame_counter, data, now_ms)
       }
     None => {
-      // Tombstoned transfers swallow their own late frames (FPR-026).
+      // Tombstoned transfers swallow their own late frames.
       if self.is_tombstoned_key(key) {
         return ReassemblyEvent::IgnoredDuplicate(
           fast_diagnostic(
@@ -623,7 +656,7 @@ fn FastPacketReassembler::ingest_later_staging(
   now_ms : Int32,
 ) -> ReassemblyEvent {
   let key = s.key
-  // Bounded staging (plan FPR-025).
+  // Bounded staging.
   if s.staged.length() >= self.config.max_staged_frames {
     return reject("staging buffer full", key, frame_counter)
   }
@@ -680,6 +713,73 @@ pub fn FastPacketReassembler::ingest(
 }
 
 ///|
+/// Snapshot of one incomplete session without modifying the reassembler.
+/// Used for EOF diagnostics (file end does not advance the clock).
+#derive(@debug.Debug)
+pub(all) struct PendingSession {
+  pgn : Int32
+  source : Int32
+  destination : Int32?
+  sequence_id : Int32
+  frames_received : Int32
+  expected_frames : Int32?
+  received_frames : Array[Int32]
+  missing_frames : Array[Int32]
+}
+
+///|
+/// Snapshot every live session (both active and awaiting a first frame).
+pub fn FastPacketReassembler::pending_sessions(
+  self : FastPacketReassembler,
+) -> Array[PendingSession] {
+  let out : Array[PendingSession] = []
+  for key, s in self.sessions {
+    let received_frames : Array[Int32] = []
+    let missing_frames : Array[Int32] = []
+    let expected : Int32? = if s.expected_frames >= 0 {
+      for i in 0..<s.expected_frames {
+        if s.received[i] {
+          received_frames.push(i)
+        } else {
+          missing_frames.push(i)
+        }
+      }
+      Some(s.expected_frames)
+    } else {
+      let counters : Array[Int32] = []
+      for pair in s.staged {
+        counters.push(pair.0)
+      }
+      counters.sort_by(fn(a, b) { a - b })
+      for c in counters {
+        received_frames.push(c)
+      }
+      None
+    }
+    out.push({
+      pgn: key.pgn,
+      source: key.source,
+      destination: key.destination,
+      sequence_id: key.sequence_id,
+      frames_received: received_frames.length(),
+      expected_frames: expected,
+      received_frames,
+      missing_frames,
+    })
+  }
+  out.sort_by(fn(a, b) {
+    if a.pgn != b.pgn {
+      return a.pgn - b.pgn
+    }
+    if a.source != b.source {
+      return a.source - b.source
+    }
+    a.sequence_id - b.sequence_id
+  })
+  out
+}
+
+///|
 /// Expire sessions and tombstones whose inactivity age reached the
 /// configured timeout, at virtual time `now_ms`. Returns what was removed.
 pub fn FastPacketReassembler::expire(
@@ -691,13 +791,40 @@ pub fn FastPacketReassembler::expire(
   for key, s in self.sessions {
     if now_ms - s.last_ms >= self.config.timeout_ms {
       dead_keys.push(key)
+      let received_frames : Array[Int32] = []
+      let missing_frames : Array[Int32] = []
+      let expected : Int32? = if s.expected_frames >= 0 {
+        for i in 0..<s.expected_frames {
+          if s.received[i] {
+            received_frames.push(i)
+          } else {
+            missing_frames.push(i)
+          }
+        }
+        Some(s.expected_frames)
+      } else {
+        // Awaiting the first frame: only the observed staged counters are
+        // known; the total length is unknown, so no missing set is guessed.
+        let counters : Array[Int32] = []
+        for pair in s.staged {
+          counters.push(pair.0)
+        }
+        counters.sort_by(fn(a, b) { a - b })
+        for c in counters {
+          received_frames.push(c)
+        }
+        None
+      }
       expired.push({
         pgn: key.pgn,
         source: key.source,
         destination: key.destination,
         sequence_id: key.sequence_id,
-        frames_received: s.count_received(),
+        frames_received: received_frames.length(),
         had_first_frame: s.expected_frames >= 0,
+        expected_frames: expected,
+        received_frames,
+        missing_frames,
         is_tombstone: false,
       })
     }
@@ -708,6 +835,7 @@ pub fn FastPacketReassembler::expire(
   let keep : Array[Tombstone] = []
   for t in self.tombstones {
     if now_ms - t.completed_ms >= self.config.timeout_ms {
+      // Tombstone ageing is not packet loss: no expected/received sets.
       expired.push({
         pgn: t.key.pgn,
         source: t.key.source,
@@ -715,6 +843,9 @@ pub fn FastPacketReassembler::expire(
         sequence_id: t.key.sequence_id,
         frames_received: 0,
         had_first_frame: true,
+        expected_frames: None,
+        received_frames: [],
+        missing_frames: [],
         is_tombstone: true,
       })
     } else {

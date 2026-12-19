@@ -1,4 +1,4 @@
-// Bit-level writer over a mutable byte buffer (plan section 7.3).
+// Bit-level writer over a mutable byte buffer.
 //
 // Mirrors BitReader semantics: LSB-first bit order, little-endian byte
 // order for byte-aligned fields. Writes only touch the requested window;
@@ -49,7 +49,6 @@ fn BitWriter::check_range(
 
 ///|
 /// Write the low `bits` bits (0..64) of `value` at bit `offset`.
-///
 /// Only the requested window is modified; bits above the window in `value`
 /// are ignored, and adjacent buffer bits are preserved. Zero-width writes
 /// are accepted as no-ops.

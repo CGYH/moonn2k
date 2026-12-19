@@ -1,4 +1,4 @@
-// Non-fatal diagnostics (plan sections 5.6, 25.7).
+// Non-fatal diagnostics.
 //
 // Lenient parsing and reassembly keep processing and attach findings here
 // instead of failing. Diagnostics are structured so the CLI can render them

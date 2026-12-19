@@ -1,4 +1,4 @@
-// Deterministic virtual devices (plan section 7.7, T12).
+// Deterministic virtual devices.
 //
 // Fixed inputs, fixed field values, explicit virtual time step: two runs
 // of the same scenario produce byte-identical output. No wall clock, no
@@ -30,7 +30,7 @@ pub(all) struct ScenarioInfo {
 pub extend ScenarioInfo with @debug.Debug::{to_repr}
 
 ///|
-/// The "basic" scenario (plan 7.7): System Time, Position Rapid Update,
+/// The "basic" scenario: System Time, Position Rapid Update,
 /// COG & SOG Rapid Update, Vessel Heading, Wind Data and Product
 /// Information (Fast Packet). All values are fixed constants; positions
 /// sit near a demo harbour, heading/COG east, 10 kn wind from 90 deg.
@@ -175,7 +175,7 @@ pub fn SimResult::entries(self : SimResult) -> Array[SimEntry] {
 }
 
 ///|
-/// Look up a scenario by name; "basic" is the only P0 scenario.
+/// Look up a scenario by name; "basic" is the built-in scenario.
 pub fn run_scenario(name : String, step_ms~ : Int32 = 100) -> SimResult? {
   if name == "basic" {
     Some(simulate_basic(step_ms~))

@@ -1,0 +1,302 @@
+{
+ "schema": "moonn2k-pgn20-vectors/1",
+ "reference": "canboat/canboat@6ce848c6048ae81414c90dd3cee57699f98c6738 docs/canboat.json SchemaVersion 2.8.0; hand-built synthetic vectors, not NMEA certification data",
+ "report_sha256": "246310fcb8a0041a924233ae112c5ced05e8c0c232c88872fa809cb032b1b100",
+ "vectors": {
+  "59392": {
+   "name": "ISO Acknowledgement",
+   "transport": "single-frame",
+   "length": 8,
+   "normal_hex": "01ffffffff14f001",
+   "expected": {
+    "Control_raw": 1,
+    "Control_name": "NAK",
+    "Group_Function": "UnknownValue(255)->NotAvailable",
+    "PGN_raw": 126996
+   },
+   "variants": {
+    "ack_hex": "00ffffffff14f001",
+    "access_denied_hex": "02ffffffff14f001",
+    "address_busy_hex": "03ffffffff14f001"
+   }
+  },
+  "59904": {
+   "name": "ISO Request",
+   "transport": "single-frame",
+   "length": 3,
+   "normal_hex": "14f001",
+   "expected": {
+    "PGN_requested_raw": 126996
+   },
+   "rejects_extra_hex": "14f001ffffffffff"
+  },
+  "60928": {
+   "name": "ISO Address Claim",
+   "transport": "single-frame",
+   "length": 8,
+   "normal_hex": "64403f170a8278c1",
+   "expected": {
+    "Unique_Number_raw": 2048100,
+    "Manufacturer_Code_raw": 185,
+    "Device_Class_raw": 60,
+    "Industry_Group_raw": 4
+   }
+  },
+  "126464": {
+   "name": "PGN List (Transmit and Receive)",
+   "transport": "fast-packet",
+   "length": "1+3n",
+   "normal_hex": "0014f00101f80112f101",
+   "expected": {
+    "Function_Code_raw": 0,
+    "Function_Code_name": "Transmit PGN list",
+    "list": [
+     126996,
+     129025,
+     127250
+    ]
+   },
+   "variants": {
+    "empty_hex": "00",
+    "receive_hex": "0114f001",
+    "residual_tail_hex": "0014F0"
+   }
+  },
+  "126992": {
+   "name": "System Time",
+   "transport": "single-frame",
+   "length": 8,
+   "normal_hex": "ff00384a00ccbf19",
+   "expected": {
+    "SID": "UnknownValue(255)->NotAvailable",
+    "Date_raw": 19000,
+    "Time_raw": 432000000,
+    "Time_value": 43200.0
+   }
+  },
+  "126993": {
+   "name": "Heartbeat",
+   "transport": "single-frame",
+   "length": 8,
+   "normal_hex": "e8032a3100000000",
+   "expected": {
+    "Data_transmit_offset_raw": 1000,
+    "Sequence_Counter_raw": 42,
+    "Controller_1_State_raw": 1,
+    "Controller_2_State_raw": 0,
+    "Equipment_Status": "UnknownValue(3)->NotAvailable"
+   }
+  },
+  "126996": {
+   "name": "Product Information",
+   "transport": "fast-packet",
+   "length": 134,
+   "normal_hex": "340878036d6f6f6e6e326b2d64656d6f000000000000000000000000000000000000000076302e312e30000000000000000000000000000000000000000000000000000073696d2d756e69742d3100000000000000000000000000000000000000000000534e3030303432000000000000000000000000000000000000000000000000000001",
+   "expected": {
+    "NMEA_2000_Version_raw": 2100,
+    "Product_Code_raw": 888,
+    "Model_ID": "moonn2k-demo",
+    "Software_Version_Code": "v0.1.0",
+    "Model_Version": "sim-unit-1",
+    "Model_Serial_Code": "SN00042"
+   }
+  },
+  "127245": {
+   "name": "Rudder",
+   "transport": "single-frame",
+   "length": 8,
+   "normal_hex": "00f9e803f401ffff",
+   "expected": {
+    "Instance": 0,
+    "Direction_Order_raw": 1,
+    "Direction_Order_name": "Move to starboard",
+    "Angle_Order_raw": 1000,
+    "Angle_Order_value": 0.1,
+    "Position_raw": 500,
+    "Position_value": 0.05
+   }
+  },
+  "127250": {
+   "name": "Vessel Heading",
+   "transport": "single-frame",
+   "length": 8,
+   "normal_hex": "4211116400ceff01",
+   "expected": {
+    "SID": 66,
+    "Heading_raw": 4369,
+    "Deviation_raw": 100,
+    "Variation_raw": -50,
+    "Reference_raw": 1,
+    "Reference_name": "Magnetic"
+   },
+   "variants": {
+    "reference_3_hex": "4211116400ceff03",
+    "reference_3": "UnknownValue(3)->NotAvailable"
+   }
+  },
+  "127251": {
+   "name": "Rate of Turn",
+   "transport": "single-frame",
+   "length": 8,
+   "normal_hex": "01001efbffffffff",
+   "expected": {
+    "SID": 1,
+    "Rate_raw": -320000,
+    "Rate_value": -0.01
+   }
+  },
+  "127257": {
+   "name": "Attitude",
+   "transport": "single-frame",
+   "length": 8,
+   "normal_hex": "01e8030cfefa00ff",
+   "expected": {
+    "SID": 1,
+    "Yaw_value": 0.1,
+    "Pitch_value": -0.05,
+    "Roll_value": 0.025
+   },
+   "variants": {
+    "pitch_na_hex": "01e803ff7ffa00ff",
+    "Pitch": "UnknownValue(32767)->NotAvailable"
+   }
+  },
+  "127258": {
+   "name": "Magnetic Variation",
+   "transport": "single-frame",
+   "length": 8,
+   "normal_hex": "01f0204e0cfeffff",
+   "expected": {
+    "SID": 1,
+    "Source_raw": 0,
+    "Source_name": "Manual",
+    "Age_of_service_raw": 20000,
+    "Variation_raw": -500,
+    "Variation_value": -0.05
+   }
+  },
+  "128259": {
+   "name": "Speed",
+   "transport": "single-frame",
+   "length": 8,
+   "normal_hex": "015e01900100f0ff",
+   "expected": {
+    "SID": 1,
+    "Speed_Water_Referenced_value": 3.5,
+    "Speed_Ground_Referenced_value": 4.0,
+    "Speed_Water_Referenced_Type_raw": 0,
+    "Speed_Water_Referenced_Type_name": "Paddle wheel",
+    "Speed_Direction_raw": 0
+   }
+  },
+  "128267": {
+   "name": "Water Depth",
+   "transport": "single-frame",
+   "length": 8,
+   "normal_hex": "0c40e201001efb0a",
+   "expected": {
+    "SID": 12,
+    "Depth_raw": 123456,
+    "Depth_value": 1234.56,
+    "Offset_raw": -1250,
+    "Offset_value": -1.25,
+    "Range_raw": 10
+   }
+  },
+  "129025": {
+   "name": "Position, Rapid Update",
+   "transport": "single-frame",
+   "length": 8,
+   "normal_hex": "40a13120fa0cfbf9",
+   "expected": {
+    "Latitude_raw": 540123456,
+    "Latitude_value": 54.0123456,
+    "Longitude_raw": -100987654,
+    "Longitude_value": -10.0987654
+   }
+  },
+  "129026": {
+   "name": "COG & SOG, Rapid Update",
+   "transport": "single-frame",
+   "length": 8,
+   "normal_hex": "4d003930fa000000",
+   "expected": {
+    "SID": 77,
+    "COG_Reference_raw": 0,
+    "COG_raw": 12345,
+    "SOG_raw": 250,
+    "SOG_value": 2.5
+   },
+   "variants": {
+    "reference_3_hex": "4d033930fa000000",
+    "reference_3": "UnknownValue(3)->NotAvailable"
+   }
+  },
+  "129033": {
+   "name": "Time & Date",
+   "transport": "single-frame",
+   "length": 8,
+   "normal_hex": "204e10270000c4ff",
+   "expected": {
+    "Date_raw": 20000,
+    "Time_raw": 10000,
+    "Time_value": 1.0,
+    "Local_Offset_raw": -60,
+    "Local_Offset_value": -3600.0
+   }
+  },
+  "129283": {
+   "name": "Cross Track Error",
+   "transport": "single-frame",
+   "length": 8,
+   "normal_hex": "01302efbffffffff",
+   "expected": {
+    "SID": 1,
+    "XTE_mode_raw": 0,
+    "XTE_mode_name": "Autonomous",
+    "Navigation_Terminated_raw": 0,
+    "Navigation_Terminated_name": "No",
+    "XTE_raw": -1234,
+    "XTE_value": -12.34
+   }
+  },
+  "129539": {
+   "name": "GNSS DOPs",
+   "transport": "single-frame",
+   "length": 8,
+   "normal_hex": "01d34b007d003200",
+   "expected": {
+    "SID": 1,
+    "Desired_Mode_raw": 3,
+    "Desired_Mode_name": "Auto",
+    "Actual_Mode_raw": 2,
+    "Actual_Mode_name": "3D",
+    "HDOP_value": 0.75,
+    "VDOP_value": 1.25,
+    "TDOP_value": 0.5
+   }
+  },
+  "130306": {
+   "name": "Wind Data",
+   "transport": "single-frame",
+   "length": 8,
+   "normal_hex": "c852035c3d020000",
+   "expected": {
+    "SID": 200,
+    "Wind_Speed_raw": 850,
+    "Wind_Speed_value": 8.5,
+    "Wind_Angle_raw": 15708,
+    "Reference_raw": 2,
+    "Reference_name": "Apparent"
+   },
+   "variants": {
+    "ref3_hex": "c852035c3d030000",
+    "ref3_name": "True (boat referenced)",
+    "ref4_hex": "c852035c3d040000",
+    "ref4_name": "True (water referenced)",
+    "ref7_hex": "c852035c3d070000",
+    "ref7": "UnknownValue(7)->NotAvailable"
+   }
+  }
+ }
+}

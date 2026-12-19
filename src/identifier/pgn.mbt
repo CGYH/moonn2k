@@ -1,9 +1,8 @@
-// Parameter group number model (plan section 5.2).
+// Parameter group number model.
 //
 // A PGN is derived from the CAN ID's data page, PDU format and (for PDU2)
 // PDU specific byte. It is a plain value: unknown PGNs are legal and the
-// registry lookup failure is not a protocol error (handled in the codec
-// layer, plan section 7.5).
+// registry lookup failure is not a protocol error (handled in the codec layer).
 
 ///|
 /// Parameter group number with PDU-level context.

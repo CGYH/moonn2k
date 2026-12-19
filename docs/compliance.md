@@ -1,264 +1,220 @@
-# moonn2k 标准版本、符合性终点与代表性报文说明
+# Standards reference and scope
 
-> 用途：MoonBit 开源大赛十一月黑客松报名补充材料。
-> 项目仓库：https://github.com/CGYH/moonn2k
-> 补充日期：2026-11-23
-> 本文只澄清协议目标、验收边界和已有实现证据，不扩大项目范围，也不作 NMEA 官方认证声明。
+Applies to moonn2k 0.2.0. This document explains which public references the
+protocol definitions are based on, what the project claims, and what it
+explicitly does not claim.
 
-## 1. 目标标准版本与公开实现基线
+## 1. Target standard and public baselines
 
-### 1.1 目标标准版本
+### 1.1 Target standard generation
 
-moonn2k 以 **NMEA 2000 Version 3.000（with amendments，含修订）** 作为目标标准代际。NMEA 官网当前将该版本列为发布版本，并说明标准主要包括：
+moonn2k targets **NMEA 2000 Version 3.000 (with amendments)**. NMEA's
+standards page lists this release; the standard is organised around the Main
+Document, Appendix A&B (PGN definitions) and Appendix C / the Certification
+Tool.
 
-- **Main Document**：网络与协议要求；
-- **Appendix A&B**：网络消息（PGN）定义，是标准消息集的核心；
-- **Appendix C / Certification Tool**：产品认证相关工具与要求。
+Official page: <https://www.nmea.org/nmea-2000.html>.
 
-官方来源：NMEA，*NMEA 2000 Standards*，
-https://www.nmea.org/nmea-2000 （查阅日期：2026-11-23）。
+Naming the target generation does **not** mean this project holds the full
+standard text, has completed clause-by-clause official conformance testing, or
+has obtained NMEA product certification.
 
-这里的“目标标准版本”表示项目所面向的协议代际，**不表示本项目已经持有官方标准全文、逐条完成官方符合性测试或取得 NMEA 认证**。
+### 1.2 Field-definition baseline
 
-### 1.2 当前可公开核验的实现基线
-
-本次开源实现没有将网络资料混称为“官方标准文本”。十个 PGN 的字段名、位偏移、位宽、符号性、分辨率和单位，统一固定在以下公开、可复核的上游版本：
+Field names, bit offsets and lengths, signedness, resolutions, units, lookup
+tables and the per-field `UnknownValue` / `OutOfRangeValue` / `ReservedValue`
+sentinels are fixed to:
 
 ```text
 canboat/canboat@6ce848c6048ae81414c90dd3cee57699f98c6738
-文件：docs/canboat.json
-canboat SchemaVersion：2.8.0
+file: docs/canboat.json
+canboat SchemaVersion: 2.8.0
+SHA-256: 3f5dc2c725ebcd7bb953ace431f9a7c057481762d72a509e27e91d3008d6d2bb
 ```
 
-项目仅以该数据为字段布局参考，在 MoonBit 中重新实现，没有复制 canboat 代码。完整来源和许可记录见仓库 `THIRD_PARTY.md`，逐字段布局见 `docs/pgn-support.md`。
+The project re-implements the field codecs in MoonBit from this data; it
+does not copy or translate CANboat's `analyzer` or `common` source code. See
+`THIRD_PARTY.md` for licensing/source notes and `docs/pgn-support.md` for the
+per-field tables. Independent hand-built vectors are in
+`fixtures/pgn20-vectors.json` and `fixtures/pgn-vectors.json`.
 
-**NMEA 2000 Version 3.000 是目标标准版本；canboat SchemaVersion 2.8.0 是公开字段数据库自身的版本。二者属于不同体系，不能互相替代，也不能把“2.8.0”写成 NMEA 标准版本。**
+Public message descriptions and explicit limits were also checked against the
+NMEA 2000 PGN Web Report 3.002 (86-page PDF, SHA-256
+`246310fcb8a0041a924233ae112c5ced05e8c0c232c88872fa809cb032b1b100`), for
+example: 59904 is 3 bytes with no padding (p.1); 126464 is the PGN list (p.6);
+126996 is Product Information (p.12); 127245/127257 (p.14–15); 129025
+Position, Rapid Update (p.35). The report is not redistributed here.
 
-由于官方标准全文采用许可方式提供，本项目当前声明是“基于公开信息的独立实现”。后续若取得官方 Version 3.000 文档，应建立逐条款差异表并升级参考向量；在完成该工作前，不声称逐条符合官方全文。
+Three different things must not be conflated:
 
-## 2. 完整符合性终点及其与限定范围的关系
+- **NMEA 2000 Version 3.000** is the target protocol generation.
+- **canboat SchemaVersion 2.8.0** is the version of the public field database.
+- **Web Report 3.002** is the version of the public PGN report PDF.
 
-本项目区分两个不同终点，避免把“声明子集已实现完整”误写成“整个 NMEA 2000 标准已完整符合”。
+## 2. Scope endpoint
 
-### 2.1 本次申报的终点：P0 Profile 内完整符合性
+The project's engineering endpoint is **complete, reproducible offline
+coverage of the following 20 PGNs and the documented replay rules**. It is a
+closed, enumerated subset — not the whole NMEA 2000 standard.
 
-本次项目的完整工程终点是：**对下面明确声明的 P0 Profile，所有协议行为均有实现、有固定输入输出、有自动化测试，并能从干净源码环境复现。**“完整”仅针对这个封闭、可枚举的子集，不针对 NMEA 2000 的全部 PGN 或官方产品认证。
+| # | PGN | Name |
+|---:|---:|---|
+| 1 | 59392 | ISO Acknowledgement |
+| 2 | 59904 | ISO Request |
+| 3 | 60928 | ISO Address Claim |
+| 4 | 126464 | PGN List (Transmit and Receive) |
+| 5 | 126992 | System Time |
+| 6 | 126993 | Heartbeat |
+| 7 | 126996 | Product Information |
+| 8 | 127245 | Rudder |
+| 9 | 127250 | Vessel Heading |
+| 10 | 127251 | Rate of Turn |
+| 11 | 127257 | Attitude |
+| 12 | 127258 | Magnetic Variation |
+| 13 | 128259 | Speed |
+| 14 | 128267 | Water Depth |
+| 15 | 129025 | Position, Rapid Update |
+| 16 | 129026 | COG & SOG, Rapid Update |
+| 17 | 129033 | Time & Date |
+| 18 | 129283 | Cross Track Error |
+| 19 | 129539 | GNSS DOPs |
+| 20 | 130306 | Wind Data |
 
-| 子集能力 | 本次终点定义 | 主要证据 |
+Capabilities covered by the subset endpoint:
+
+| Area | Covered behaviour | Main evidence |
 |---|---|---|
-| 29 位扩展 CAN ID | 构造与解析 priority、reserved、data page、PF、PS、source；正确区分 PDU1/PDU2 并推导 PGN | `src/identifier`、`fixtures/identifier.json`、ID 测试 |
-| 经典 CAN 数据帧 | 0..8 字节硬边界；规范十六进制输入输出；非法长度和非法字符显式报错 | `src/frame`、HEX 测试 |
-| 位级编解码 | LSB-first，支持 1..64 位、跨字节、非对齐、有符号值和越界错误 | `src/bits`、BIT 测试 |
-| 单帧消息 | 对声明 PGN 完成字段级解码和编码；未知 PGN 原样透传而非误判失败 | `src/registry`、`src/pgn` |
-| Fast Packet | 9..223 字节；首帧 6 字节负载、后续帧 7 字节；sequence 0..7；最多 32 帧；完成重组后只交付一次 | `src/fast_packet`、`fixtures/fast_packet.json`、FPS/FPR 测试 |
-| 重组健壮性 | 覆盖乱序、首帧迟到的有界暂存、相同重复帧幂等、冲突重复帧拒绝、会话重启、超时、会话与暂存上限 | FPR-001..026 |
-| 十个声明 PGN | 59904、60928、126992、126993、126996、127250、128267、129025、129026、130306 的元数据驱动编解码 | `src/pgn/metadata.mbt`、`fixtures/pgn-vectors.json` |
-| 字段语义 | 保留 raw 值；按分辨率/偏移计算物理值；处理有符号字段、枚举和文本；已声明 NA 模式只按完整值匹配 | PGN 与 registry/codec 测试 |
-| 可复现性 | 核心无硬件、文件、网络和墙上时钟依赖；时间作为参数注入；wasm-gc、JS、native 三目标测试通过 | `docs/testing.md`、CI、`docs/acceptance.md` |
+| 29-bit CAN ID | parse/construct priority, reserved, data page, PF, PS, source; PDU1/PDU2 split and PGN derivation | `src/identifier`, `fixtures/identifier.json` |
+| Classic CAN frame | hard 0..8 byte bound; canonical hex input/output; structured length/hex errors | `src/frame` |
+| Bit codecs | LSB-first, 1..64-bit windows, unaligned and signed reads/writes, bounds errors | `src/bits` |
+| Fixed layouts | exact-length check for the 20 layouts; unknown PGN passthrough; declared sentinels | `src/registry`, `src/pgn` |
+| Variable list | 126464 `1+3n` (`0 <= n <= 74`), tail/code/oversize errors, short Fast Packet routing | `src/pgn/pgn20_test.mbt` |
+| Fast Packet | 9..223 bytes for ordinary PGNs (126464: 1..223 after reassembly); 6/7-byte chunks; sequence ids 0..7; at most 32 frames | `src/fast_packet`, `fixtures/fast_packet.json` |
+| Reassembly | out-of-order staging, idempotent duplicates, conflicts, restart, timeout, resource caps, tombstones | `src/fast_packet`, `src/replay` |
+| Replay | candump-style parsing, 64-bit microsecond time, per-interface isolation, per-frame evidence lines, timeout vs EOF | `src/replay`, `fixtures/replay/` |
+| Diagnostics | device summary for 60928/126996/126464; declared vs observed PGNs; directed 59904→126996 window correlation | `src/replay`, `fixtures/replay/` |
 
-每个声明 PGN 的验收至少包含：正常值、边界值、已声明 NA 值、截断拒绝、编码/解码往返、固定参考向量。Product Information 还执行“类型化编码 → Fast Packet 分段 → 乱序输入 → 重组 → 类型化解码”的端到端测试。
+Each declared PGN is tested for a normal reference payload, boundaries,
+declared sentinels, wrong-length rejection, encode/decode round-trip and a
+hand-built fixed-byte reference. Project policies (exact-length layout,
+1000 ms reassembly timeout, 2000 ms request window, 0xFF final-frame padding,
+resource caps, replay handling of unknown PGNs) are engineering choices, not
+claims about mandated standard constants.
 
-因此，**P0 限定范围不是“尚未完成的任意十个示例”，而是本次符合性终点的组成边界：范围之外的 PGN 不进入本次符合性声明，范围之内的行为不得缺项。**
+## 3. Not claimed / out of scope
 
-### 2.2 非本次终点：NMEA 官方完整标准符合性与产品认证
+- Official clause-by-clause conformance to the full NMEA 2000 Version 3.000
+  text and NMEA product certification. The project does not hold the official
+  standard text, has not built a clause map, and does not use the official
+  Certification Tool.
+- Hardware, electrical, connector or real-time bus behaviour; hardware
+  driving; Web UI.
+- Complete J1939 transport (TP.BAM/TP.CM), online address-management state
+  machines, full-CANboat analyzer compatibility, or proprietary PGN guesses.
+- Repeating field groups other than the 126464 PGN list.
+- Performance comparison with other implementations.
 
-若把“完整符合性”定义为对整个 NMEA 2000 Version 3.000 的官方符合性或产品认证，则严谨终点应包括：取得官方标准及修订、建立 Main Document 与 Appendix A&B 的逐条款映射、覆盖所需 PGN 与网络服务、使用 Appendix C 认证工具，并由 NMEA 完成验证。硬件、电气、连接器和实时总线行为也属于产品认证语境，而不是当前离线编解码库的测试所能替代的内容。
+## 4. Worked synthetic examples
 
-**该官方认证终点不属于本次 P0 申报范围，本项目不作此类声明。**二者关系如下：
+All payloads below are synthetic, hand-built vectors, not captured vessel
+data and not official NMEA certification inputs.
 
-```text
-NMEA 2000 Version 3.000 完整标准 / 官方产品认证
-                    │
-                    ▼ 明确裁剪，不外推声明
-本次 P0：离线协议编解码与 Fast Packet 的封闭子集
-                    │
-                    ▼ 子集内逐条实现、固定向量、自动化测试
-本次交付终点：P0 Profile 内完整、可复现、可审计
-```
-
-后续扩展可按两条路径进行，但均不是本次验收的隐含前置条件：
-
-1. **协议覆盖扩展**：取得官方文档后做条款映射，增加重复字段组、更多 PGN 和独立解码器差分测试；
-2. **设备与认证扩展**：接入真实 CAN 硬件，实现所需网络管理与其他传输方式，再评估官方认证。
-
-### 2.3 明确排除项
-
-本次不声称支持：NMEA 官方认证、真实硬件或物理层、完整 J1939 TP.BAM/TP.CM、全部 PGN、重复字段组、专有 PGN 猜测，以及真实总线时序。Fast Packet 默认 1000 ms 超时和短末帧 `0xFF` 填充是项目策略；接收端只按声明长度取有效负载，不依赖填充值。NA 模式的来源与限制另见 `THIRD_PARTY.md`。
-
-## 3. 具有公开协议依据的代表性报文输入输出
-
-以下案例均来自仓库固定向量，并已用当前 CLI 或端到端测试执行。字段布局依据为第 1.2 节固定的 canboat 版本；示例不是未经核对的随意字节串。
-
-### 案例 A：PGN 129025，Position, Rapid Update（单帧、PDU2、有符号物理量）
-
-**输入 CAN 帧：**
+### 4.1 Request, negative acknowledgement and product information
 
 ```text
-CAN ID = 0x19F80196
-Data   = 40 a1 31 20 fa 0c fb f9
+(0.000000) can0 18EA2496#14F001
+(0.010000) can0 18E89624#01FFFFFFFF14F001
 ```
 
-**标识符推导：**
+Line 1: PGN 59904 from source 150 to destination 36 requesting PGN 126996
+(`14 F0 01`, little-endian). Line 2: PGN 59392 from source 36 to destination
+150; Control=1 (NAK), Group Function=255 (declared UnknownValue), 24 reserved
+bits, target PGN 126996.
 
-- priority = 6，data page = 1，PF = 248，PS = 1，source = 150；
-- PF ≥ 240，因此是 PDU2，PS 属于 PGN，不是目的地址；
-- PGN = `(1 << 16) | (248 << 8) | 1` = **129025**。
+Replay output: `message` records for 59904 and 59392; the request record has
+`requester=150`, `responder=36`, `target_pgn=126996`, `status="negative_ack"`,
+`control=1`, `control_name="NAK"`, `reply_lines=[2]`, citing both lines.
+Changing line 2 to interface `can1` breaks the interface match; changing the
+control byte to 0 yields `ack_only` once the 2000 ms window is full (ACK is
+never product data).
 
-**负载推导：**
+### 4.2 PGN list (126464), short and long
 
-| 字段 | 位偏移/位宽 | 原始值与换算 | 解码结果 |
-|---|---|---|---|
-| Latitude | 0/32，有符号，小端 | raw = `0x2031A140` = 540123456；分辨率 `1e-7 deg` | **54.0123456°** |
-| Longitude | 32/32，有符号，小端 | raw = -100987654；分辨率 `1e-7 deg` | **-10.0987654°** |
-
-**CLI 实际输出（数值显示保留六位小数）：**
-
-```json
-{
-  "pgn": 129025,
-  "name": "Position, Rapid Update",
-  "transport": "single-frame",
-  "payload_hex": "40a13120fa0cfbf9",
-  "fields": {
-    "Latitude": {"raw": 540123456, "value": 54.012346},
-    "Longitude": {"raw": -100987654, "value": -10.098765}
-  }
-}
+```text
+(0.000000) can0 19EE9624#400A0014F00101F8
+(0.005000) can0 19EE9624#410112F101FFFFFF
 ```
 
-**复现与证据：**
+Session sequence id 2, declared length 10. The reassembled payload is
+`0014F00101F80112F101`: Function Code 0 (Transmit PGN list) followed by
+`[126996, 129025, 127250]`. The helper reproduces it with:
 
 ```bash
-moon run cmd/n2k --target native -- decode-frame \
-  --id 0x19F80196 --data 40a13120fa0cfbf9 --json
+moon run cmd/n2k --target native -- decode --pgn 126464 \
+  --hex 0014F00101F80112F101 --json
 ```
 
-固定向量：`fixtures/pgn-vectors.json` → `129025_normal`；字段布局：`docs/pgn-support.md` → PGN 129025。
+Changing the first payload byte to `01` yields a Receive PGN list. A single
+frame `19EE9624#40040014F001FFFF` declares 4 bytes: payload `00 14 F0 01`,
+function code 0 with the one entry `[126996]`. A payload length that is not
+`1 + 3n` (one or two trailing bytes) is rejected with `InvalidPgnList`.
 
-### 案例 B：PGN 127250，Vessel Heading（单帧、缩放、有符号值、枚举）
+### 4.3 23-line mixed log and missing-fragment variant
 
-**输入 CAN 帧：**
+`fixtures/replay/demo-23.log` is a synthetic 23-line log. Expected: three
+delivered messages, 59904 (line 1), 129025 (line 3) and 126996 (line 23). The
+134-byte Product Information is assembled from 20 distinct frames; its
+evidence lines are `[2, 5..23]` (position line 3 and duplicate line 4 do not
+contribute). Line 4 is reported as `IgnoredDuplicate`. The request on line 1
+is `matched` to the complete product delivered at line 23 (`product_line=23`),
+model `moonn2k-demo`, serial `SN00042`.
 
-```text
-CAN ID = 0x19F11296
-Data   = 42 11 11 64 00 ce ff 01
-```
+`fixtures/replay/missing-5.log` drops the frame counter 5 (original line 8)
+while keeping timestamps. At EOF the clock is still 110 ms: only 59904 and
+129025 are delivered; `IncompleteAtEof` reports `expected_frames=20`, 19
+received counters and `missing_frames=[5]`; the request is
+`observation_insufficient`. EOF does not advance time. Library-level tests
+also cover advancing to 1109 ms (not expired), 1110 ms (one `SessionTimeout`
+with missing `[5]`) and 2000 ms (request `no_reply`).
 
-该标识符对应 PGN **127250**、源地址 150。按固定字段布局解码：
+### 4.4 Eight new single-frame PGNs
 
-| 字段 | 原始字节/原始值 | 换算或查表 | 输出 |
-|---|---|---|---|
-| SID | `42` → 66 | 无缩放 | 66 |
-| Heading | `11 11` → 4369 | `4369 × 0.0001 rad` | **0.4369 rad** |
-| Deviation | `64 00` → 100 | `100 × 0.0001 rad` | **0.0100 rad** |
-| Variation | `ce ff` → 有符号 -50 | `-50 × 0.0001 rad` | **-0.0050 rad** |
-| Reference | 低 2 位 = 1 | lookup：1 = Magnetic | **Magnetic** |
+| PGN | CAN ID and data | Key expected output |
+|---:|---|---|
+| 127245 | `09F10D24#00F9E803F401FFFF` | Instance 0, Direction Order 1, Angle Order 0.1 rad, Position 0.05 rad |
+| 127251 | `09F11324#01001EFBFFFFFFFF` | SID 1, Rate raw -320000, -0.01 rad/s |
+| 127257 | `0DF11924#01E8030CFEFA00FF` | SID 1, Yaw 0.1, Pitch -0.05, Roll 0.025 rad |
+| 127258 | `1DF11A24#01F0204E0CFEFFFF` | Source Manual, Age of service 20000 d, Variation -0.05 rad |
+| 128259 | `09F50324#015E01900100F0FF` | Water 3.5 m/s, Ground 4.0 m/s, Paddle wheel, direction 0 |
+| 129033 | `0DF80924#204E10270000C4FF` | Date 20000, Time 1.0 s, Local Offset raw -60 = -3600 s |
+| 129283 | `0DF90324#01302EFBFFFFFFFF` | Mode Autonomous, Navigation Terminated No, XTE raw -1234 = -12.34 m |
+| 129539 | `19FA0324#01D34B007D003200` | Desired Auto, Actual 3D, HDOP 0.75, VDOP 1.25, TDOP 0.50 |
 
-**CLI 实际输出的核心字段：**
+For 127257 changing Pitch bytes to `FF 7F` (0x7FFF, the declared
+UnknownValue) yields `NotAvailable` for Pitch while Yaw and Roll keep their
+values. 129025 `-100987654` is rendered as raw `-100987654` and
+`-10.0987654` degrees. Reference value 3 for 127250/129026 is the declared
+UnknownValue and decodes to `NotAvailable`, never `Simulator`. 130306
+Reference 3 and 4 are `True (boat referenced)` and `True (water referenced)`.
 
-```json
-{
-  "pgn": 127250,
-  "name": "Vessel Heading",
-  "fields": {
-    "SID": {"raw": 66},
-    "Heading": {"raw": 4369, "value": 0.436900},
-    "Deviation": {"raw": 100, "value": 0.010000},
-    "Variation": {"raw": -50, "value": -0.005000},
-    "Reference": {"raw": 1, "name": "Magnetic"}
-  }
-}
-```
-
-**复现与证据：**
+### 4.5 Reproduction commands
 
 ```bash
-moon run cmd/n2k --target native -- decode-frame \
-  --id 0x19F11296 --data 4211116400ceff01 --json
+moon run cmd/n2k --target native -- replay --file fixtures/replay/demo-23.log --json
+moon run cmd/n2k --target native -- replay --file fixtures/replay/missing-5.log --json
+moon run cmd/n2k --target native -- decode-frame --id 0x18EA2496 --data 14F001 --json
+moon run cmd/n2k --target native -- decode-frame --id 0x18E89624 --data 01FFFFFFFF14F001 --json
+moon run cmd/n2k --target native -- decode --pgn 126464 --hex 0014F00101F80112F101 --json
 ```
 
-固定向量：`fixtures/pgn-vectors.json` → `127250_normal`；字段偏移、分辨率和 Reference 表：`docs/pgn-support.md` → PGN 127250。
+## 5. Evidence index
 
-### 案例 C：PGN 126996，Product Information（134 字节、20 帧 Fast Packet）
-
-**输入语义与完整负载：**
-
-本例输入一条 Product Information 消息：NMEA 2000 Version 原始值 2100、Product Code 888、Model ID `moonn2k-demo`、Software Version Code `v0.1.0`、Model Version `sim-unit-1`、Model Serial Code `SN00042`、Certification Level 0、Load Equivalency 1。完整 134 字节负载固定于 `fixtures/pgn-vectors.json` → `126996_normal`。
-
-发送参数：
-
-```text
-CAN ID      = 0x19F01424   (PGN 126996, source 36)
-sequence id = 4
-payload len = 134
-```
-
-**分段后的代表性 CAN 帧（完整输出共 20 帧）：**
-
-| 帧序号 | CAN ID | Data（hex） | 含义 |
-|---:|---|---|---|
-| 0 | `0x19F01424` | `8086340878036d6f` | `0x80` = sequence 4、frame 0；`0x86` = 声明长度 134；随后 6 字节负载 |
-| 1 | `0x19F01424` | `816f6e6e326b2d64` | `0x81` = 同 sequence、frame 1；随后 7 字节负载 |
-| 2 | `0x19F01424` | `82656d6f00000000` | frame 2；随后 7 字节负载 |
-| … | … | … | 中间帧按同一规则连续承载负载 |
-| 18 | `0x19F01424` | `9200000000000000` | frame 18 |
-| 19 | `0x19F01424` | `930001ffffffffff` | 最后一帧；有效余量 2 字节为 `00 01`，`FF` 仅为填充 |
-
-首帧给出声明总长度，后续帧沿用 sequence 并递增 frame counter。接收端只按 134 字节声明长度截取有效数据，末尾 `0xFF` 不进入解码结果。项目还测试了“所有后续帧先于首帧到达”的乱序情况：后续帧有界暂存，首帧到达后按帧序号归位并只完成一次。
-
-**重组后的类型化输出：**
-
-```json
-{
-  "pgn": 126996,
-  "name": "Product Information",
-  "transport": "fast-packet",
-  "fields": {
-    "NMEA 2000 Version": {"raw": 2100, "value": 2.100000},
-    "Product Code": {"raw": 888},
-    "Model ID": {"text": "moonn2k-demo"},
-    "Software Version Code": {"text": "v0.1.0"},
-    "Model Version": {"text": "sim-unit-1"},
-    "Model Serial Code": {"text": "SN00042"},
-    "Certification Level": {"raw": 0},
-    "Load Equivalency": {"raw": 1}
-  }
-}
-```
-
-**依据与证据：**
-
-- Fast Packet 线格式与边界：`fixtures/fast_packet.json`，FPS/FPR 测试；
-- Product Information 字段布局：bit 0/16 版本、bit 16/16 产品代码、随后四个各 32 字节文本字段、bit 1056/8 认证级别、bit 1064/8 负载等效值，见 `docs/pgn-support.md`；
-- 端到端测试：`src/pgn/pgn_test.mbt` → `PGN-126996 fast packet end-to-end`；
-- 本例 20 帧发送输出由 CLI `fast-send` 实际生成，重组后字段输出由 CLI `decode` 实际生成。
-
-## 4. 符合性证据索引
-
-| 审核关注点 | 仓库中的可核验材料 |
+| Subject | Repository material |
 |---|---|
-| 目标标准版本 | 本文第 1 节；NMEA 官方来源链接 |
-| 公开字段定义版本 | `THIRD_PARTY.md`；`docs/pgn-support.md` |
-| 完整 P0 范围与排除项 | 本文第 2 节；`docs/protocol-scope.md` |
-| 每个 PGN 的偏移、位宽、分辨率 | `src/pgn/metadata.mbt`；`docs/pgn-support.md` |
-| 固定报文输入与预期输出 | `fixtures/identifier.json`、`fixtures/fast_packet.json`、`fixtures/pgn-vectors.json` |
-| 单帧与 Fast Packet 自动化测试 | `src/identifier`、`src/fast_packet`、`src/pgn` 下测试文件 |
-| 三目标与干净环境复现 | `docs/testing.md`、`docs/acceptance.md`、CI 工作流 |
-| 不作认证或超范围声明 | 本文第 2.2、2.3 节；`README.md`；`docs/protocol-scope.md` |
-
-复现命令：
-
-```bash
-moon fmt --check
-moon check --target all --deny-warn
-moon test --target all
-moon run cmd/n2k --target native -- selftest
-```
-
-## 5. 可直接粘贴到报名表的精简说明
-
-**目标标准版本与实现基线：**moonn2k 面向 NMEA 2000 Version 3.000（with amendments，NMEA 官网当前发布版本）。本次开源实现是可离线验证的协议子集，不声称已完成官方标准全文逐条符合性测试或 NMEA 产品认证。十个 PGN 的公开可核验字段基线固定为 canboat/canboat@6ce848c6048ae81414c90dd3cee57699f98c6738 的 docs/canboat.json（canboat SchemaVersion 2.8.0）；该版本号是字段数据库版本，不与 NMEA 标准版本混用。
-
-**完整符合性终点及范围关系：**本次终点是所声明 P0 Profile 内的完整符合性，即 29 位 CAN ID 与 PDU1/PDU2、单帧、9..223 字节 Fast Packet、十个指定 PGN 的编解码均有实现、固定向量和自动化测试，并覆盖乱序、重复、冲突、重启、超时与资源上限。范围外 PGN 原样透传，不纳入符合性声明。官方完整标准符合性/产品认证需要官方文档、条款映射、Appendix C 工具及 NMEA 验证，不属于本次离线协议库范围；本项目不作此类声明。
-
-**代表性报文：**例如 CAN ID `0x19F80196`、数据 `40a13120fa0cfbf9`，按 PDU2 得 PGN 129025，解出 Latitude raw 540123456 → 54.0123456°、Longitude raw -100987654 → -10.0987654°；CAN ID `0x19F11296`、数据 `4211116400ceff01`，解出 PGN 127250 的 Heading 0.4369 rad、Deviation 0.0100 rad、Variation -0.0050 rad、Reference Magnetic。另有 PGN 126996 的 134 字节 Product Information 经 sequence 4 分成 20 帧，首帧声明长度，末帧仅填充不影响有效负载，乱序重组后恢复 Model ID `moonn2k-demo`、Serial `SN00042` 等全部字段。完整输入输出、计算过程和仓库证据链接见 `docs/compliance.md` 与 `fixtures/`。
+| Target standard generation | Section 1.1; NMEA standards page |
+| Field data version and licence | `THIRD_PARTY.md`, `docs/pgn-support.md` |
+| 20-PGN scope and exclusions | Section 2–3, `docs/protocol-scope.md` |
+| Fixed vectors | `fixtures/pgn20-vectors.json`, `fixtures/pgn-vectors.json`, `fixtures/identifier.json`, `fixtures/fast_packet.json` |
+| Replay fixtures and independent expectations | `fixtures/replay/README.md`, `fixtures/replay/expected.json` |
+| Tests and verification matrix | `docs/testing.md`, `docs/acceptance.md`, CI workflow |
+| No certification claim | Section 1.1 and 3, README |

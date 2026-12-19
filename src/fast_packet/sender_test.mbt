@@ -1,4 +1,4 @@
-// Fast Packet sender tests (plan section 8.4, FPS-001..FPS-010).
+// Fast Packet sender tests.
 
 ///|
 /// Build a PDU2 identifier carrying the given PGN and source address.
@@ -25,8 +25,8 @@ fn pattern_payload(len : Int32) -> Bytes {
 }
 
 ///|
-/// FPS-001: 8 bytes is rejected (single-frame territory).
-test "FPS-001 eight bytes rejected" {
+/// 8 bytes is rejected (single-frame territory).
+test "eight bytes rejected" {
   let id = id_for(126996, 150)
   let mut rejected = false
   try {
@@ -39,16 +39,16 @@ test "FPS-001 eight bytes rejected" {
 }
 
 ///|
-/// FPS-002: 9 bytes -> 2 frames.
-test "FPS-002 nine bytes two frames" {
+/// 9 bytes -> 2 frames.
+test "nine bytes two frames" {
   let id = id_for(126996, 150)
   let frames = @fast_packet.segment(id, pattern_payload(9), 3)
   assert_eq(frames.length(), 2)
 }
 
 ///|
-/// FPS-003: 13 bytes -> 2 frames (6 + 7, exact fit).
-test "FPS-003 thirteen bytes two frames" {
+/// 13 bytes -> 2 frames (6 + 7, exact fit).
+test "thirteen bytes two frames" {
   let id = id_for(126996, 150)
   let frames = @fast_packet.segment(id, pattern_payload(13), 0)
   assert_eq(frames.length(), 2)
@@ -56,16 +56,16 @@ test "FPS-003 thirteen bytes two frames" {
 }
 
 ///|
-/// FPS-004: 14 bytes -> 3 frames.
-test "FPS-004 fourteen bytes three frames" {
+/// 14 bytes -> 3 frames.
+test "fourteen bytes three frames" {
   let id = id_for(126996, 150)
   let frames = @fast_packet.segment(id, pattern_payload(14), 0)
   assert_eq(frames.length(), 3)
 }
 
 ///|
-/// FPS-005: 223 bytes -> 32 frames (the protocol maximum).
-test "FPS-005 223 bytes 32 frames" {
+/// 223 bytes -> 32 frames (the protocol maximum).
+test "223 bytes 32 frames" {
   let id = id_for(126996, 150)
   let frames = @fast_packet.segment(id, pattern_payload(223), 7)
   assert_eq(frames.length(), 32)
@@ -73,8 +73,8 @@ test "FPS-005 223 bytes 32 frames" {
 }
 
 ///|
-/// FPS-006: 224 bytes is rejected.
-test "FPS-006 224 bytes rejected" {
+/// 224 bytes is rejected.
+test "224 bytes rejected" {
   let id = id_for(126996, 150)
   let mut rejected = false
   try {
@@ -87,8 +87,8 @@ test "FPS-006 224 bytes rejected" {
 }
 
 ///|
-/// FPS-007: first frame header: seq<<5 | 0, declared length, 6 payload bytes.
-test "FPS-007 first frame header" {
+/// first frame header: seq<<5 | 0, declared length, 6 payload bytes.
+test "first frame header" {
   let id = id_for(126996, 150)
   let payload = pattern_payload(9)
   let frames = @fast_packet.segment(id, payload, 5)
@@ -102,8 +102,8 @@ test "FPS-007 first frame header" {
 }
 
 ///|
-/// FPS-008: later frame headers: seq<<5 | counter, 7 payload bytes each.
-test "FPS-008 later frame header" {
+/// later frame headers: seq<<5 | counter, 7 payload bytes each.
+test "later frame header" {
   let id = id_for(126996, 150)
   let payload = pattern_payload(20)
   let frames = @fast_packet.segment(id, payload, 2)
@@ -120,9 +120,9 @@ test "FPS-008 later frame header" {
 }
 
 ///|
-/// FPS-009: final frame is padded to 8 bytes with 0xFF (engineering
+/// final frame is padded to 8 bytes with 0xFF (engineering
 /// choice aligned with common implementations, not a standard mandate).
-test "FPS-009 final frame padding" {
+test "final frame padding" {
   let id = id_for(126996, 150)
   let frames = @fast_packet.segment(id, pattern_payload(9), 0)
   let last = frames[1].data
@@ -133,9 +133,9 @@ test "FPS-009 final frame padding" {
 }
 
 ///|
-/// FPS-010: segment -> ordered reassemble reproduces the payload for every
+/// segment -> ordered reassemble reproduces the payload for every
 /// legal length 9..223.
-test "FPS-010 all legal lengths round-trip" {
+test "all legal lengths round-trip" {
   let id = id_for(126996, 150)
   for len in 9..<=223 {
     let payload = pattern_payload(len)
@@ -155,7 +155,7 @@ test "FPS-010 all legal lengths round-trip" {
     }
     match completed {
       Some(p) => assert_eq(@frame.bytes_to_hex(p), @frame.bytes_to_hex(payload))
-      None => fail("FPS-010: length \{len} never completed")
+      None => fail("length \{len} never completed")
     }
   }
 }

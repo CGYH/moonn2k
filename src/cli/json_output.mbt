@@ -1,48 +1,55 @@
-// Stable JSON rendering helpers (plan section 25).
+// Stable JSON rendering helpers.
 //
 // Key order is fixed at the call sites, numbers are rendered without
 // locale influence, and no machine-specific data ever enters the output.
 
 ///|
 /// CLI/tool version reported in every JSON envelope.
-///
 /// Must be bumped together with `version` in `moon.mod`: the two are separate
 /// literals and nothing cross-checks them, so a release that forgets this line
 /// leaves the CLI reporting the previous version while the published package
 /// claims the new one.
-pub const VERSION : String = "0.1.2"
+pub const VERSION : String = "0.2.0"
 
 ///|
-/// Format a double with fixed 6-decimal precision and no exponent
-/// notation, so output is identical across targets.
+/// Format a double with fixed 11-decimal precision (trailing zeros trimmed,
+/// at least one fractional digit), with no exponent notation, so output is
+/// identical across targets. 11 decimals keep 1e-7 degree positions and
+/// the 3.125e-8 rad/s rate unit (raw 1 = 0.00000003125) exact while staying
+/// within Int64 range for the value ranges declared by the supported PGNs.
 pub fn format_double(v : Double) -> String {
   let neg = v < 0.0
   let a = if neg { -v } else { v }
-  let scaled = (a * 1000000.0 + 0.5).to_int64()
-  let whole = scaled / 1000000L
-  let frac = scaled % 1000000L
-  let frac_str = if frac == 0L {
-    "000000"
-  } else if frac < 10L {
-    "00000" + frac.to_string()
-  } else if frac < 100L {
-    "0000" + frac.to_string()
-  } else if frac < 1000L {
-    "000" + frac.to_string()
-  } else if frac < 10000L {
-    "00" + frac.to_string()
-  } else if frac < 100000L {
-    "0" + frac.to_string()
-  } else {
-    frac.to_string()
+  let scale = 100000000000.0
+  let scaled = (a * scale + 0.5).to_int64()
+  let whole = scaled / 100000000000L
+  let frac = scaled % 100000000000L
+  let sign = if neg && scaled != 0L { "-" } else { "" }
+  if frac == 0L {
+    return sign + whole.to_string() + ".0"
   }
-  (if neg { "-" } else { "" }) + whole.to_string() + "." + frac_str
+  let digits = frac.to_string()
+  let padded = StringBuilder()
+  for _ in 0..<(11 - digits.length()) {
+    padded.write_char('0')
+  }
+  padded.write_string(digits)
+  let frac_str = padded.to_string()
+  // Trim trailing zeros, keeping at least one fractional digit.
+  let mut end = frac_str.length()
+  while end > 1 && frac_str.at(end - 1).to_int() == 48 {
+    end = end - 1
+  }
+  let kept = StringBuilder()
+  for i in 0..<end {
+    kept.write_char(frac_str.at(i).to_int().unsafe_to_char())
+  }
+  sign + whole.to_string() + "." + kept.to_string()
 }
 
 ///|
 /// Render an unsigned 64-bit value as a decimal string. Values that may
 /// exceed JSON safe integers are rendered by the caller as strings
-/// (plan 25.4).
 pub fn u64_to_string(v : UInt64) -> String {
   v.to_string()
 }
@@ -68,7 +75,7 @@ pub fn json_string(s : String) -> String {
 }
 
 ///|
-/// Success envelope (plan 25.1).
+/// Success envelope.
 pub fn envelope_ok(command : String, data_json : String) -> String {
   "{\"tool\":\"moonn2k\",\"version\":\"" +
   VERSION +
@@ -80,7 +87,7 @@ pub fn envelope_ok(command : String, data_json : String) -> String {
 }
 
 ///|
-/// Error envelope (plan 25.2). Context entries keep insertion order.
+/// Error envelope. Context entries keep insertion order.
 pub fn envelope_err(
   command : String,
   code : String,

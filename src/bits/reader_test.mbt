@@ -1,8 +1,8 @@
-// BitReader tests (plan section 8.4, BIT-001..BIT-008).
+// BitReader tests.
 
 ///|
-/// BIT-001: single-bit reads across byte boundaries.
-test "BIT-001 single bit read" {
+/// single-bit reads across byte boundaries.
+test "single bit read" {
   // 0b10100101 = 0xA5, LSB-first: bits are 1,0,1,0,0,1,0,1.
   let reader = @bits.BitReader::new(b"\xa5\xff")
   assert_eq(reader.read_flag(offset=0), true)
@@ -16,8 +16,8 @@ test "BIT-001 single bit read" {
 }
 
 ///|
-/// BIT-002: byte-aligned 8-bit reads.
-test "BIT-002 8-bit read" {
+/// byte-aligned 8-bit reads.
+test "8-bit read" {
   let reader = @bits.BitReader::new(b"\x34\x00")
   assert_eq(reader.read_uint(offset=0, bits=8), 0x34UL)
   assert_eq(reader.read_uint(offset=8, bits=8), 0x00UL)
@@ -25,8 +25,8 @@ test "BIT-002 8-bit read" {
 }
 
 ///|
-/// BIT-003: 16-bit read spanning two bytes behaves little-endian.
-test "BIT-003 16-bit cross-byte read" {
+/// 16-bit read spanning two bytes behaves little-endian.
+test "16-bit cross-byte read" {
   let reader = @bits.BitReader::new(b"\x78\x56\x00\x00")
   assert_eq(reader.read_uint(offset=0, bits=16), 0x5678UL)
   // Unaligned 16-bit window: result bit i = buffer bit (4+i).
@@ -36,8 +36,8 @@ test "BIT-003 16-bit cross-byte read" {
 }
 
 ///|
-/// BIT-004: non-byte-aligned read.
-test "BIT-004 unaligned read" {
+/// non-byte-aligned read.
+test "unaligned read" {
   // 0x00 0xFF: bits 4..11 = 0b11110000 read LSB-first = 0x0F0? Compute:
   // bit i of result = bit (4+i) of buffer. bits 4..7 = 0000, bits 8..11 = 1111
   // value bits: 0,0,0,0,1,1,1,1 -> 0b11110000 = 0xF0.
@@ -46,8 +46,8 @@ test "BIT-004 unaligned read" {
 }
 
 ///|
-/// BIT-005: 32-bit read.
-test "BIT-005 32-bit read" {
+/// 32-bit read.
+test "32-bit read" {
   let reader = @bits.BitReader::new(b"\x78\x56\x34\x12")
   assert_eq(reader.read_uint(offset=0, bits=32), 0x12345678UL)
   let reader2 = @bits.BitReader::new(b"\x00\x00\x00\x80")
@@ -55,15 +55,15 @@ test "BIT-005 32-bit read" {
 }
 
 ///|
-/// BIT-006: 64-bit read.
-test "BIT-006 64-bit read" {
+/// 64-bit read.
+test "64-bit read" {
   let reader = @bits.BitReader::new(b"\x78\x56\x34\x12\xef\xcd\xab\x90")
   assert_eq(reader.read_uint(offset=0, bits=64), 0x90ABCDEF12345678UL)
 }
 
 ///|
-/// BIT-007: signed reads of negative values (two's complement).
-test "BIT-007 signed negative read" {
+/// signed reads of negative values (two's complement).
+test "signed negative read" {
   // 0xFF as 8-bit signed = -1.
   let reader = @bits.BitReader::new(b"\xff\xff\xff\xff\xff\xff\xff\xff")
   assert_eq(reader.read_int(offset=0, bits=8), -1L)
@@ -82,8 +82,8 @@ test "BIT-007 signed negative read" {
 }
 
 ///|
-/// BIT-008: out-of-bounds reads fail with offset/bits/available context.
-test "BIT-008 out-of-bounds read" {
+/// out-of-bounds reads fail with offset/bits/available context.
+test "out-of-bounds read" {
   let reader = @bits.BitReader::new(b"\x00\x00")
   assert_eq(reader.bit_length(), 16)
   let mut error_seen = false

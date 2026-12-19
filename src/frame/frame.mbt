@@ -1,4 +1,4 @@
-// Classic CAN frame model (plan section 5.3).
+// Classic CAN frame model.
 
 ///|
 /// Maximum classic CAN payload size in bytes.
@@ -6,7 +6,6 @@ pub const MAX_FRAME_DATA : Int32 = 8
 
 ///|
 /// A classic CAN frame: extended identifier plus 0..8 payload bytes.
-///
 /// Construct only via `make` / `from_hex`; fields are readable everywhere
 /// but constructible only inside this package, so the 0..8 length invariant
 /// cannot be bypassed.
@@ -26,9 +25,8 @@ pub extend CanFrame with Eq::{not_equal, equal}
 
 ///|
 /// Construct a frame from an identifier and payload bytes.
-///
 /// Payloads longer than 8 bytes are rejected; no implicit truncation is
-/// provided (plan 5.3).
+/// provided.
 pub fn CanFrame::make(
   id : @identifier.CanId,
   data : Bytes,

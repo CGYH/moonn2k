@@ -1,4 +1,4 @@
-// @registry.Registry tests (plan 15.10 / 7.5).
+// @registry.Registry tests.
 
 ///|
 fn test_meta() -> @registry.PgnMetadata {
@@ -7,7 +7,7 @@ fn test_meta() -> @registry.PgnMetadata {
     name: "Test Message",
     transport: SingleFrame,
     default_priority: 6,
-    length: 8,
+    length: 3,
     fields: [
       {
         name: "temperature",
@@ -17,7 +17,9 @@ fn test_meta() -> @registry.PgnMetadata {
         resolution: Some(0.01),
         offset: Some(-10.0),
         unit: Some("K"),
-        na_raw: Some(0xFFFFUL),
+        unknown_raw: Some(0xFFFFUL),
+        out_of_range_raw: Some(0xFFFEUL),
+        reserved_raw: Some(0xFFFDUL),
         lookup: [],
       },
       {
@@ -28,7 +30,9 @@ fn test_meta() -> @registry.PgnMetadata {
         resolution: None,
         offset: None,
         unit: None,
-        na_raw: Some(0xFUL),
+        unknown_raw: Some(0xFUL),
+        out_of_range_raw: None,
+        reserved_raw: None,
         lookup: [(0UL, "auto"), (1UL, "manual")],
       },
       {
@@ -39,7 +43,9 @@ fn test_meta() -> @registry.PgnMetadata {
         resolution: None,
         offset: None,
         unit: None,
-        na_raw: None,
+        unknown_raw: None,
+        out_of_range_raw: None,
+        reserved_raw: None,
         lookup: [],
       },
     ],
@@ -143,7 +149,7 @@ test "decode known pgn with scaling lookup na" {
 
 ///|
 /// Exact NA pattern yields NotAvailable; other all-ones patterns do not
-/// silently become NA (plan 3.5).
+/// silently become NA.
 test "decode na pattern only for exact match" {
   let r = @registry.Registry::new()
   r.register(test_meta())
@@ -171,7 +177,67 @@ test "decode na pattern only for exact match" {
 }
 
 ///|
-/// Unknown PGN passes through untouched, never an error (plan 7.5).
+/// OutOfRangeValue and ReservedValue are distinct from UnknownValue and
+/// from valid zero; a lookup raw value without a name stays Lookup(raw,None).
+test "decode sentinel states distinct" {
+  let r = @registry.Registry::new()
+  r.register(test_meta())
+  let id = @identifier.CanId::make(
+    priority=6,
+    data_page=0,
+    pdu_format=255,
+    pdu_specific=0,
+    source=42,
+  )
+  // temperature = 0xFFFE out of range; lookup = 0xF unknown; reserved = 0.
+  let oor = @message.Message::make(
+    id,
+    b"\xfe\xff\x0f",
+    transport=@message.SingleFrame,
+    source_frame_count=1,
+  )
+  match r.decode(oor) {
+    Known(fields~, ..) => {
+      assert_eq(fields[0].1, @codec.OutOfRangeValue(0xFFFEUL))
+      assert_eq(fields[1].1, @codec.NotAvailable)
+    }
+    Unknown(_) => fail("registered PGN must not be Unknown")
+  }
+  // temperature = 0xFFFD reserved; lookup = 2 unnamed enum; reserved = 0.
+  let rsv = @message.Message::make(
+    id,
+    b"\xfd\xff\x02",
+    transport=@message.SingleFrame,
+    source_frame_count=1,
+  )
+  match r.decode(rsv) {
+    Known(fields~, ..) => {
+      assert_eq(fields[0].1, @codec.ReservedValue(0xFFFDUL))
+      assert_eq(fields[1].1, @codec.Lookup(2UL, None))
+    }
+    Unknown(_) => fail("registered PGN must not be Unknown")
+  }
+  // Valid zero stays a real zero value.
+  let zero = @message.Message::make(
+    id,
+    b"\x00\x00\x00",
+    transport=@message.SingleFrame,
+    source_frame_count=1,
+  )
+  match r.decode(zero) {
+    Known(fields~, ..) => {
+      match fields[0].1 {
+        @codec.Physical(raw, _, _) => assert_eq(raw, 0UL)
+        _ => fail("expected Physical zero")
+      }
+      assert_eq(fields[1].1, @codec.Lookup(0UL, Some("auto")))
+    }
+    Unknown(_) => fail("registered PGN must not be Unknown")
+  }
+}
+
+///|
+/// Unknown PGN passes through untouched, never an error.
 test "decode unknown pgn passthrough" {
   let r = @registry.Registry::new()
   r.register(test_meta())
@@ -215,9 +281,9 @@ fn frame_hex(payload : Bytes) -> String {
 }
 
 ///|
-/// Truncated payloads raise TruncatedField carrying PGN and field context
-/// (plan 7.5: field errors get unified context).
-test "decode truncation carries field context" {
+/// Wrong payload length for a known layout is rejected before field
+/// decoding, reporting PGN, expected and actual length.
+test "decode length error carries pgn expected actual" {
   let r = @registry.Registry::new()
   r.register(test_meta())
   let id = @identifier.CanId::make(
@@ -227,7 +293,7 @@ test "decode truncation carries field context" {
     pdu_specific=0,
     source=42,
   )
-  // 1 byte only: the 16-bit temperature field cannot fit.
+  // 1 byte only: the exact layout length is 3.
   let msg = @message.Message::make(
     id,
     b"\x92",
@@ -238,7 +304,7 @@ test "decode truncation carries field context" {
   try {
     let _ignored = r.decode(msg)
   } catch {
-    @protocol.TruncatedField(pgn=65280, field="temperature", ..) =>
+    @protocol.InvalidPayloadLength(pgn=65280, expected=3, actual=1) =>
       context_ok = true
     _ => ()
   }

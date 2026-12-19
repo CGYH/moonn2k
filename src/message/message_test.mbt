@@ -1,7 +1,7 @@
 // Message model tests.
 
 ///|
-/// Transport enum is a plain value; Message bounds constants match plan 3.3.
+/// Transport enum is a plain value; Message bounds follow the Fast Packet layout.
 test "message constants and transport" {
   assert_eq(@message.FAST_PACKET_MIN, 9)
   assert_eq(@message.FAST_PACKET_MAX, 223)

@@ -12,12 +12,27 @@ fn field_json(fields : Array[(String, @codec.FieldValue)]) -> (String, String) {
     }
     f.write_string(json_string(pair.0) + ":")
     rf.write_string(json_string(pair.0) + ":")
-    match pair.1.raw() {
-      Some(raw) => rf.write_string(u64_to_string(raw))
-      None => rf.write_string("null")
+    match pair.1 {
+      @codec.Signed(v) => rf.write_string(v.to_string())
+      @codec.SignedPhysical(v, _, _) => rf.write_string(v.to_string())
+      @codec.Unsigned(raw) => rf.write_string(u64_to_string(raw))
+      @codec.Physical(raw, _, _) => rf.write_string(u64_to_string(raw))
+      @codec.Lookup(raw, _) => rf.write_string(u64_to_string(raw))
+      @codec.Bits(raw) => rf.write_string(u64_to_string(raw))
+      @codec.OutOfRangeValue(raw) => rf.write_string(u64_to_string(raw))
+      @codec.ReservedValue(raw) => rf.write_string(u64_to_string(raw))
+      _ => rf.write_string("null")
     }
     match pair.1 {
       @codec.NotAvailable => f.write_string("{\"value\":\"NotAvailable\"}")
+      @codec.OutOfRangeValue(raw) =>
+        f.write_string(
+          "{\"raw\":" + u64_to_string(raw) + ",\"value\":\"OutOfRangeValue\"}",
+        )
+      @codec.ReservedValue(raw) =>
+        f.write_string(
+          "{\"raw\":" + u64_to_string(raw) + ",\"value\":\"ReservedValue\"}",
+        )
       @codec.Unsigned(raw) =>
         f.write_string("{\"raw\":" + u64_to_string(raw) + "}")
       @codec.Signed(v) => f.write_string("{\"raw\":" + v.to_string() + "}")
@@ -60,6 +75,16 @@ fn field_json(fields : Array[(String, @codec.FieldValue)]) -> (String, String) {
       @codec.Text(s) => f.write_string("{\"text\":" + json_string(s) + "}")
       @codec.Bytes(b) =>
         f.write_string("{\"hex\":" + json_string(@pgn.payload_hex(b)) + "}")
+      @codec.PgnList(entries) => {
+        f.write_string("{\"pgns\":[")
+        for j, entry in entries {
+          if j > 0 {
+            f.write_string(",")
+          }
+          f.write_string(u64_to_string(entry))
+        }
+        f.write_string("]}")
+      }
     }
   }
   ("{" + f.to_string() + "}", "{" + rf.to_string() + "}")
@@ -110,7 +135,7 @@ fn extract_hex(flags : Map[String, String], key : String) -> String? {
 }
 
 ///|
-/// `decode --pgn <n> --hex <hex> [--json]` (plan CLI-002, 25.4).
+/// `decode --pgn <n> --hex <hex> [--json]`.
 fn run_decode(args : Array[String]) -> Output {
   let (flags, _) = parse_flags(args, 1)
   let pgn_text = match extract_hex(flags, "--pgn") {
@@ -177,7 +202,28 @@ fn run_decode(args : Array[String]) -> Output {
 }
 
 ///|
+/// Render one protocol failure as the stable error envelope (exit 4).
+fn protocol_error_output(
+  command : String,
+  err : @protocol.ProtocolError,
+) -> Output {
+  {
+    exit_code: EXIT_PROTOCOL,
+    stdout: "",
+    stderr: envelope_err(
+      command,
+      err.code(),
+      err.message(),
+      context=err.context(),
+    ) +
+    "\n",
+  }
+}
+
+///|
 /// Decode a payload against a fixed id; shared by decode and decode-frame.
+/// Known PGNs take their transport kind from the registry metadata, never
+/// from the payload length alone; unknown PGNs fall back to length.
 fn run_decode_payload(
   command : String,
   id : @identifier.CanId,
@@ -193,56 +239,67 @@ fn run_decode_payload(
         command, "InvalidHex", "payload is not valid hexadecimal",
       )
     Some(data) => {
-      let transport = if data.length() <= 8 {
-        @message.SingleFrame
-      } else {
-        @message.FastPacket
-      }
-      let msg : @message.Message? = attempt(fn() raise @protocol.ProtocolError {
-        @message.Message::make(
-          id,
-          data,
-          transport~,
-          source_frame_count=if data.length() <= 8 {
-            1
-          } else {
-            @fast_packet.frame_count_for(data.length())
-          },
-        )
-      })
-      match msg {
-        Some(m) => {
-          let reg = @pgn.default_registry()
-          let data_json : String? = attempt(fn() raise @protocol.ProtocolError {
-            decode_data_json(m, reg)
-          })
-          match data_json {
-            Some(d) =>
-              if json_mode {
-                ok_json(command, d)
-              } else {
-                ok_text(human_decode(d))
-              }
-            None =>
-              {
-                exit_code: EXIT_PROTOCOL,
-                stdout: "",
-                stderr: envelope_err(
-                  command, "DecodeError", "payload does not satisfy the PGN layout",
-                ) +
-                "\n",
-              }
-          }
+      let reg = @pgn.default_registry()
+      if command == "decode-frame" {
+        // One classic CAN frame carries at most 8 data bytes, regardless of
+        // whether the PGN is known. Never auto-promote an over-long "frame"
+        // to a reassembled Fast Packet payload.
+        if data.length() > 8 {
+          return protocol_error_output(
+            command,
+            @protocol.InvalidFrameLength(
+              length=data.length(),
+              reason="decode-frame accepts one classic CAN frame (0..8 data bytes)",
+            ),
+          )
         }
-        None =>
-          {
-            exit_code: EXIT_PROTOCOL,
-            stdout: "",
-            stderr: envelope_err(
-              command, "InvalidFrameLength", "payload length violates the transport rules",
-            ) +
-            "\n",
+        match reg.lookup(id.pgn().value) {
+          Some(meta) =>
+            if meta.transport is @registry.FastPacket {
+              return protocol_error_output(
+                command,
+                @protocol.InvalidFrameLength(
+                  length=data.length(),
+                  reason="PGN uses Fast Packet; one classic CAN frame is not a complete message; use replay or decode with the reassembled payload",
+                ),
+              )
+            }
+          None => ()
+        }
+      }
+      let transport = match reg.lookup(id.pgn().value) {
+        Some(meta) =>
+          match meta.transport {
+            @registry.SingleFrame => @message.SingleFrame
+            @registry.FastPacket => @message.FastPacket
           }
+        None =>
+          if data.length() <= 8 {
+            @message.SingleFrame
+          } else {
+            @message.FastPacket
+          }
+      }
+      let frame_count = if data.length() <= 8 {
+        1
+      } else {
+        @fast_packet.frame_count_for(data.length())
+      }
+      let msg = @message.Message::make(
+        id,
+        data,
+        transport~,
+        source_frame_count=frame_count,
+      ) catch {
+        e => return protocol_error_output(command, e)
+      }
+      let data_json = decode_data_json(msg, reg) catch {
+        e => return protocol_error_output(command, e)
+      }
+      if json_mode {
+        ok_json(command, data_json)
+      } else {
+        ok_text(human_decode(data_json))
       }
     }
   }
@@ -256,7 +313,7 @@ fn human_decode(data_json : String) -> String {
 }
 
 ///|
-/// `decode-frame --id <hex> --data <hex> [--json]` (plan CLI-003).
+/// `decode-frame --id <hex> --data <hex> [--json]`.
 fn run_decode_frame(args : Array[String]) -> Output {
   let (flags, _) = parse_flags(args, 1)
   let id_text = match extract_hex(flags, "--id") {
@@ -302,7 +359,7 @@ fn run_decode_frame(args : Array[String]) -> Output {
 }
 
 ///|
-/// `fast-send --id <hex> --hex <hex> [--sequence <n>] [--json]` (CLI-004).
+/// `fast-send --id <hex> --hex <hex> [--sequence <n>] [--json]`.
 fn run_fast_send(args : Array[String]) -> Output {
   let (flags, _) = parse_flags(args, 1)
   let id_text = match extract_hex(flags, "--id") {
@@ -457,7 +514,7 @@ fn parse_int(text : String) -> Int32? {
 }
 
 ///|
-/// `simulate --scenario basic [--step <ms>] [--json]` (CLI-005, 25.6).
+/// `simulate --scenario basic [--step <ms>] [--json]`.
 fn run_simulate(args : Array[String]) -> Output {
   let (flags, positional) = parse_flags(args, 1)
   let scenario = match flags.get("--scenario") {
@@ -575,8 +632,8 @@ fn simulate_json(
 }
 
 ///|
-/// `selftest [--json]` (CLI-006): internal consistency checks only, no
-/// fixtures, no I/O. Exit code 6 when a check fails (plan 25.8).
+/// `selftest [--json]`: internal consistency checks only, no
+/// fixtures, no I/O. Exit code 6 when a check fails.
 fn run_selftest(args : Array[String]) -> Output {
   let (flags, _) = parse_flags(args, 1)
   let checks : Array[(String, Bool)] = [

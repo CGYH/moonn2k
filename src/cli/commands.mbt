@@ -38,23 +38,15 @@ fn field_json(fields : Array[(String, @codec.FieldValue)]) -> (String, String) {
       @codec.Signed(v) => f.write_string("{\"raw\":" + v.to_string() + "}")
       @codec.Physical(raw, res, off) => {
         // Physical: value = raw * res + off; keep unit-less here.
-        let value = raw.to_double() * res + off
+        let value = format_count(raw.reinterpret_as_int64(), res, off)
         f.write_string(
-          "{\"raw\":" +
-          u64_to_string(raw) +
-          ",\"value\":" +
-          format_double(value) +
-          "}",
+          "{\"raw\":" + u64_to_string(raw) + ",\"value\":" + value + "}",
         )
       }
       @codec.SignedPhysical(v, res, off) => {
-        let value = v.to_double() * res + off
+        let value = format_count(v, res, off)
         f.write_string(
-          "{\"raw\":" +
-          v.to_string() +
-          ",\"value\":" +
-          format_double(value) +
-          "}",
+          "{\"raw\":" + v.to_string() + ",\"value\":" + value + "}",
         )
       }
       @codec.Lookup(raw, name) =>
@@ -155,6 +147,13 @@ fn run_decode(args : Array[String]) -> Output {
         "cannot parse --pgn value '" + pgn_text + "'",
       )
     Some(pgn) => {
+      if pgn < 0 ||
+        pgn > 0x1FFFF ||
+        (((pgn >> 8) & 255) < 240 && (pgn & 255) != 0) {
+        return input_error(
+          "decode", "InvalidInput", "PGN outside supported range or PDU1 destination included",
+        )
+      }
       let reg = @pgn.default_registry()
       match reg.lookup(pgn) {
         None => {
@@ -267,6 +266,30 @@ fn run_decode_payload(
           None => ()
         }
       }
+      // A payload passed to decode has no CAN frame boundary. Report
+      // layout errors before the generic transport constructor can mask them.
+      if reg.lookup(id.pgn().value) is Some(meta) {
+        if meta.length > 0 && data.length() != meta.length {
+          return protocol_error_output(
+            command,
+            @protocol.InvalidPayloadLength(
+              pgn=meta.pgn,
+              expected=meta.length,
+              actual=data.length(),
+            ),
+          )
+        }
+        if meta.pgn == 126464 &&
+          (data.length() == 0 || data.length() > @message.FAST_PACKET_MAX) {
+          return protocol_error_output(
+            command,
+            @protocol.InvalidPgnList(
+              reason="expected 1..223 bytes including the function code",
+              length=data.length(),
+            ),
+          )
+        }
+      }
       let transport = match reg.lookup(id.pgn().value) {
         Some(meta) =>
           match meta.transport {
@@ -280,7 +303,7 @@ fn run_decode_payload(
             @message.FastPacket
           }
       }
-      let frame_count = if data.length() <= 8 {
+      let frame_count = if transport is @message.SingleFrame {
         1
       } else {
         @fast_packet.frame_count_for(data.length())
@@ -500,11 +523,17 @@ fn parse_int(text : String) -> Int32? {
   let mut i = 0
   let neg = text.at(0) == 45
   if neg {
+    if text.length() == 1 {
+      return None
+    }
     i = 1
   }
   while i < text.length() {
     let c = text.at(i).to_int()
     if c < 48 || c > 57 {
+      return None
+    }
+    if value > (2147483647 - (c - 48)) / 10 {
       return None
     }
     value = value * 10 + (c - 48)

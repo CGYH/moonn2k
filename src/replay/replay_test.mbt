@@ -769,8 +769,8 @@ test "replay: explicit time advance rejects backward calls" {
   let res = rp.finish()
   assert_eq(res.end_time_us, 5000000L)
 
-  // Large absolute epoch (2023-11-14 UTC in microseconds): subtraction before
-  // Int32 conversion keeps request correlation exact.
+  // Large absolute epoch (2023-11-14 UTC in microseconds): request correlation
+  // uses the full microsecond timestamp.
   let epoch = 1700000000000000L
   let events : Array[(Int64, String)] = []
   events.push(req_event(epoch, "can0", "18EA2496"))
@@ -780,8 +780,8 @@ test "replay: explicit time advance rejects backward calls" {
   let rbig = run_events(events)
   assert_eq(rbig.requests[0].status, "matched")
 
-  // Sub-millisecond floor rounding and the exact 1000 ms timeout boundary:
-  // base at 5 s; 5.999999 s -> 999 ms (not expired); 6.000000 s -> expired.
+  // Microsecond precision at the 1000 ms timeout boundary:
+  // base at 5 s; 5.999999 s -> 999999 us (not expired); 6.000000 s -> expired.
   let rsub1 = @replay.Replay::new(@replay.ReplayConfig::default())
   rsub1.ingest_line("(5.000000) can0 19f01424#816f6e6e326b2d64", 1)
   rsub1.advance_to(5999999L)
@@ -795,7 +795,7 @@ test "replay: explicit time advance rejects backward calls" {
   assert_eq(code_count(sub2, "SessionTimeout"), 1)
 
   // Relative milliseconds beyond Int32 (2,600,000 s = 2.6e9 ms) must expire
-  // old sessions through the timeout path and rebase, never wrap negative.
+  // old sessions through the timeout path without wrapping.
   let lines : Array[String] = [
     "(0.000000) can0 19f01424#816f6e6e326b2d64", "(2600000.000000) can0 18EA2496#14F001",
   ]

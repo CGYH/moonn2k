@@ -127,7 +127,7 @@ fn parse_flags(
     let a = args[i]
     if a.length() > 2 && a.at(0) == 45 && a.at(1) == 45 {
       // --flag value
-      if i + 1 < args.length() {
+      if a != "--json" && i + 1 < args.length() && !args[i + 1].has_prefix("--") {
         let _ = flags.set(a, args[i + 1])
         i = i + 2
       } else {
@@ -260,7 +260,9 @@ fn run_id(args : Array[String]) -> Output {
 ///|
 /// Parse an optionally 0x-prefixed hex string into a UInt.
 fn parse_hex_uint(text : String) -> UInt32? {
-  let body = if text.length() > 2 && text.at(0) == 48 && text.at(1) == 120 {
+  let body = if text.length() > 2 &&
+    text.at(0) == 48 &&
+    (text.at(1) == 120 || text.at(1) == 88) {
     // strip 0x / 0X
     let mut sub = ""
     for i in 2..<text.length() {

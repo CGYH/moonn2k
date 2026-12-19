@@ -1,5 +1,5 @@
 // Pure-MoonBit log replay, reassembly evidence, device summary and ISO
-// request correlation (M3/M4).
+// request correlation.
 //
 // No file, network, hardware or wall-clock access: lines and timestamps are
 // injected by the caller. The core only depends on the other pure packages.
@@ -46,6 +46,9 @@ pub(all) struct ReplayDiagnostic {
   source : Int32
   sequence_id : Int32
   frame_index : Int32
+  destination : Int32?
+  /// Physical evidence lines, distinct from zero-based fragment counters.
+  lines : Array[Int32]
   expected_frames : Int32?
   received_frames : Array[Int32]
   missing_frames : Array[Int32]
@@ -69,6 +72,12 @@ fn diag_basic(
     source: -1,
     sequence_id: -1,
     frame_index: -1,
+    destination: None,
+    lines: if line > 0 {
+      [line]
+    } else {
+      []
+    },
     expected_frames: None,
     received_frames: [],
     missing_frames: [],
@@ -257,11 +266,8 @@ pub struct Replay {
   reg : @registry.Registry
   reassemblers : Map[String, @fast_packet.FastPacketReassembler]
   traces : Map[SessionKey, SessionTrace]
-  mut has_time : Bool
-  mut base_us : Int64
   mut last_seen_us : Int64
   mut end_us : Int64
-  mut clock_ms : Int32
   mut line_count : Int32
   mut valid_records : Int32
   mut error_records : Int32
@@ -283,11 +289,8 @@ pub fn Replay::new(config : ReplayConfig) -> Replay {
     reg: @pgn.default_registry(),
     reassemblers: Map([]),
     traces: Map([]),
-    has_time: false,
-    base_us: 0L,
     last_seen_us: 0L,
     end_us: 0L,
-    clock_ms: 0,
     line_count: 0,
     valid_records: 0,
     error_records: 0,
@@ -307,6 +310,9 @@ pub fn Replay::new(config : ReplayConfig) -> Replay {
 /// Feed one physical line (1-based line number). Empty lines and malformed
 /// records are skipped without touching reassembly state or time.
 pub fn Replay::ingest_line(self : Replay, text : String, line : Int32) -> Unit {
+  if self.finished is Some(_) {
+    return
+  }
   self.line_count = self.line_count + 1
   match parse_log_line(text, line) {
     Empty => ()
@@ -326,47 +332,12 @@ pub fn Replay::ingest_line(self : Replay, text : String, line : Int32) -> Unit {
 /// Time never goes backward; advancing at least the timeout expires all
 /// sessions through the normal timeout path.
 pub fn Replay::advance_to(self : Replay, now_us : Int64) -> Unit {
-  if !self.has_time {
-    self.has_time = true
-    self.base_us = now_us
-    self.last_seen_us = now_us
-    self.end_us = now_us
-    self.clock_ms = 0
-    return
-  }
-  if now_us < self.last_seen_us {
+  if self.finished is Some(_) || now_us < self.last_seen_us {
     return
   }
   self.last_seen_us = now_us
   self.end_us = now_us
-  let now_ms = self.clock_for(now_us)
-  self.expire_all(now_ms)
-}
-
-///|
-/// Compute the relative Int32 millisecond clock for a valid record time.
-/// Floor rounding: microseconds are truncated to whole milliseconds.
-/// A relative time beyond Int32 range can no longer be represented; every
-/// session is then far older than any timeout, so they are expired at a safe
-/// clock value and the clock is rebased at the current record.
-fn Replay::clock_for(self : Replay, at_us : Int64) -> Int32 {
-  let rel = (at_us - self.base_us) / 1000L
-  if rel <= 2147483647L {
-    let now_ms = rel.to_int()
-    self.clock_ms = now_ms
-    now_ms
-  } else {
-    let timeout = self.config.timeout_ms
-    let flush = if self.clock_ms > 2147483647 - timeout - 1 {
-      2147483647
-    } else {
-      self.clock_ms + timeout + 1
-    }
-    self.expire_all(flush)
-    self.base_us = at_us
-    self.clock_ms = 0
-    0
-  }
+  self.expire_all(now_us)
 }
 
 ///|
@@ -402,7 +373,18 @@ fn Replay::trace_for(self : Replay, key : SessionKey) -> SessionTrace {
 }
 
 ///|
-fn Replay::expire_all(self : Replay, now_ms : Int32) -> Unit {
+fn Replay::evidence(self : Replay, key : SessionKey) -> Array[Int32] {
+  let lines = []
+  if self.traces.get(key) is Some(tr) {
+    for _, frame in tr.frames {
+      lines.push(frame.line)
+    }
+  }
+  finalize_lines(lines)
+}
+
+///|
+fn Replay::expire_all(self : Replay, now_us : Int64) -> Unit {
   let names : Array[String] = []
   for name, _ in self.reassemblers {
     names.push(name)
@@ -413,7 +395,7 @@ fn Replay::expire_all(self : Replay, now_ms : Int32) -> Unit {
       Some(r) => r
       None => continue
     }
-    let expired = re.expire(now_ms)
+    let expired = re.expire_us(now_us)
     for e in expired {
       if e.is_tombstone {
         // Completion tombstones ageing out are not packet loss.
@@ -427,11 +409,21 @@ fn Replay::expire_all(self : Replay, now_ms : Int32) -> Unit {
         let d2 = {
           ..d,
           pgn: e.pgn,
+          destination: e.destination,
           source: e.source,
           sequence_id: e.sequence_id,
         }
         self.diagnostics.push(d2)
       } else {
+        let key : SessionKey = {
+          interface: name,
+          pgn: e.pgn,
+          source: e.source,
+          destination: e.destination.unwrap_or(-1),
+          sequence_id: e.sequence_id,
+        }
+        let lines = self.evidence(key)
+        self.traces.remove(key)
         let msg = session_state_message(
           e.expected_frames,
           e.received_frames,
@@ -447,8 +439,10 @@ fn Replay::expire_all(self : Replay, now_ms : Int32) -> Unit {
         self.diagnostics.push({
           ..d,
           pgn: e.pgn,
+          destination: e.destination,
           source: e.source,
           sequence_id: e.sequence_id,
+          lines,
           expected_frames: e.expected_frames,
           received_frames: e.received_frames,
           missing_frames: e.missing_frames,
@@ -494,7 +488,7 @@ fn session_state_message(
 
 ///|
 fn Replay::process_record(self : Replay, rec : LogRecord) -> Unit {
-  if self.has_time && rec.at_us < self.last_seen_us {
+  if rec.at_us < self.last_seen_us {
     self.error_records = self.error_records + 1
     self.has_format_error = true
     self.diagnostics.push(
@@ -513,27 +507,12 @@ fn Replay::process_record(self : Replay, rec : LogRecord) -> Unit {
     return
   }
   self.valid_records = self.valid_records + 1
-  self.end_us = rec.at_us
-  let now_ms : Int32 = if !self.has_time {
-    self.has_time = true
-    self.base_us = rec.at_us
-    self.last_seen_us = rec.at_us
-    self.clock_ms = 0
-    0
-  } else {
-    self.last_seen_us = rec.at_us
-    self.clock_for(rec.at_us)
-  }
-  self.expire_all(now_ms)
-  self.ingest_record(rec, now_ms)
+  self.advance_to(rec.at_us)
+  self.ingest_record(rec)
 }
 
 ///|
-fn Replay::ingest_record(
-  self : Replay,
-  rec : LogRecord,
-  now_ms : Int32,
-) -> Unit {
+fn Replay::ingest_record(self : Replay, rec : LogRecord) -> Unit {
   let pgn = rec.id.pgn().value
   let meta = self.reg.lookup(pgn)
   let is_fast = match meta {
@@ -541,7 +520,7 @@ fn Replay::ingest_record(
     None => false
   }
   if is_fast {
-    self.ingest_fast(rec, now_ms)
+    self.ingest_fast(rec)
   } else {
     // Single-frame known PGN or unknown PGN passthrough. Unknown PGNs are
     // carried as raw single-frame records (no transport guess from length).
@@ -569,7 +548,43 @@ fn Replay::ingest_record(
 }
 
 ///|
-fn Replay::ingest_fast(self : Replay, rec : LogRecord, now_ms : Int32) -> Unit {
+fn Replay::restart_trace(
+  self : Replay,
+  key : SessionKey,
+  rec : LogRecord,
+  prev : @fast_packet.SessionInfo,
+) -> Unit {
+  let lines = self.evidence(key)
+  let received = []
+  if self.traces.get(key) is Some(tr) {
+    for counter, _ in tr.frames {
+      received.push(counter)
+    }
+  }
+  received.sort_by(fn(a, b) { a - b })
+  self.traces.remove(key)
+  let d = diag_basic(
+    rec.line,
+    rec.at_us,
+    rec.interface,
+    "SessionRestarted",
+    "a different first frame replaced the pending transfer",
+  )
+  self.diagnostics.push({
+    ..d,
+    lines,
+    pgn: key.pgn,
+    source: key.source,
+    destination: prev.destination,
+    sequence_id: key.sequence_id,
+    frame_index: 0,
+    expected_frames: prev.expected_frames,
+    received_frames: received,
+  })
+}
+
+///|
+fn Replay::ingest_fast(self : Replay, rec : LogRecord) -> Unit {
   let id = rec.id
   let pgn = id.pgn().value
   let source = id.source()
@@ -589,7 +604,51 @@ fn Replay::ingest_fast(self : Replay, rec : LogRecord, now_ms : Int32) -> Unit {
     sequence_id: seq,
   }
   let re = self.reassembler_for(rec.interface)
-  let event = re.ingest(rec.frame, now_ms)
+  let event = re.ingest_us(rec.frame, rec.at_us)
+  for notice in re.last_notices() {
+    match notice {
+      InvalidStagedFrame(index, reason) => {
+        let trace = self.trace_for(key)
+        let ft = trace.frames
+          .get(index)
+          .unwrap_or({ line: rec.line, at_us: rec.at_us, })
+        trace.frames.remove(index)
+        self.has_protocol_error = true
+        let d = diag_basic(
+          ft.line,
+          ft.at_us,
+          rec.interface,
+          "UnexpectedFastFrame",
+          reason,
+        )
+        self.diagnostics.push({
+          ..d,
+          pgn,
+          source,
+          destination: id.destination(),
+          sequence_id: seq,
+          frame_index: index,
+        })
+      }
+      RestartedBeforeCompletion(prev) => self.restart_trace(key, rec, prev)
+      TombstoneEvicted(old_pgn, old_src, old_dst, old_seq) => {
+        let d = diag_basic(
+          rec.line,
+          rec.at_us,
+          rec.interface,
+          "TombstoneEvicted",
+          "completion history at capacity, oldest entry removed",
+        )
+        self.diagnostics.push({
+          ..d,
+          pgn: old_pgn,
+          source: old_src,
+          destination: old_dst,
+          sequence_id: old_seq,
+        })
+      }
+    }
+  }
   match event {
     Accepted(_) => {
       let tr = self.trace_for(key)
@@ -644,9 +703,11 @@ fn Replay::ingest_fast(self : Replay, rec : LogRecord, now_ms : Int32) -> Unit {
         ..d,
         pgn,
         source,
+        destination: id.destination(),
         sequence_id: seq,
         expected_frames: Some(msg.source_frame_count),
-        received_frames: unique_lines.map(fn(x) { x }),
+        lines: unique_lines,
+        received_frames: frame_lines.map(fn(pair) { pair.0 }),
       })
     }
     IgnoredDuplicate(d) => {
@@ -661,6 +722,7 @@ fn Replay::ingest_fast(self : Replay, rec : LogRecord, now_ms : Int32) -> Unit {
         ..item,
         pgn,
         source,
+        destination: id.destination(),
         sequence_id: seq,
         frame_index: counter,
       })
@@ -678,41 +740,16 @@ fn Replay::ingest_fast(self : Replay, rec : LogRecord, now_ms : Int32) -> Unit {
         ..item,
         pgn,
         source,
+        destination: id.destination(),
         sequence_id: seq,
         frame_index: counter,
       })
     }
     Restarted(prev) => {
-      // Keep previous evidence counters for the diagnostic, then start a
-      // fresh trace for the restarted session.
-      let prev_received : Array[Int32] = []
-      match self.traces.get(key) {
-        Some(tr) =>
-          for idx, _ in tr.frames {
-            prev_received.push(idx)
-          }
-        None => ()
-      }
-      prev_received.sort_by(fn(a, b) { a - b })
-      self.traces.remove(key)
-      let tr = self.trace_for(key)
-      tr.frames.set(counter, { line: rec.line, at_us: rec.at_us, })
-      let item = diag_basic(
-        rec.line,
-        rec.at_us,
-        rec.interface,
-        "SessionRestarted",
-        "new first frame restarted the session; previous frames_received=" +
-        prev.frames_received.to_string(),
-      )
-      self.diagnostics.push({
-        ..item,
-        pgn,
-        source,
-        sequence_id: seq,
-        frame_index: counter,
-        expected_frames: prev.expected_frames,
-        received_frames: prev_received,
+      self.restart_trace(key, rec, prev)
+      self.trace_for(key).frames.set(counter, {
+        line: rec.line,
+        at_us: rec.at_us,
       })
     }
   }
@@ -776,7 +813,13 @@ fn Replay::record_message(
         e.code(),
         e.message(),
       )
-      self.diagnostics.push(item)
+      self.diagnostics.push({
+        ..item,
+        pgn,
+        source,
+        destination: rec.id.destination(),
+        lines,
+      })
     }
   }
   let is_unknown = match decoded {
@@ -803,6 +846,10 @@ fn Replay::record_message(
     first_us,
     completed_us,
   })
+  // A malformed known payload remains inspectable but supplies no device evidence.
+  if decoded is None {
+    return
+  }
   // Device observed transmission: every delivered message counts, including
   // unknown PGN passthrough; incomplete fragments never reach this point.
   self.add_observed_tx(rec.interface, source, pgn)
@@ -829,8 +876,11 @@ fn finalize_lines(lines : Array[Int32]) -> Array[Int32] {
 }
 
 ///|
-fn raw_u64(v : @codec.FieldValue) -> UInt64 {
+// Device observations carry wire codes. Restore the declared missing code
+// when the typed field uses NotAvailable instead of an integer.
+fn raw_u64(v : @codec.FieldValue, unknown~ : UInt64 = 0UL) -> UInt64 {
   match v {
+    @codec.NotAvailable => unknown
     @codec.Unsigned(r) => r
     @codec.Physical(r, _, _) => r
     @codec.Lookup(r, _) => r
@@ -935,7 +985,7 @@ fn Replay::on_product(
     None => ""
   }
   let product_code = match find_field(fields, "Product Code") {
-    Some(v) => raw_u64(v)
+    Some(v) => raw_u64(v, unknown=65535UL)
     None => 0UL
   }
   dev.product_infos.push({
@@ -1024,27 +1074,27 @@ fn Replay::on_address_claim(
 ) -> Unit {
   let dev = self.device_for(rec.interface, rec.id.source())
   let unique_number = match find_field(fields, "Unique Number") {
-    Some(v) => raw_u64(v)
+    Some(v) => raw_u64(v, unknown=2097151UL)
     None => 0UL
   }
   let manufacturer_code = match find_field(fields, "Manufacturer Code") {
-    Some(v) => raw_u64(v)
+    Some(v) => raw_u64(v, unknown=2047UL)
     None => 0UL
   }
   let device_function = match find_field(fields, "Device Function") {
-    Some(v) => raw_u64(v)
+    Some(v) => raw_u64(v, unknown=255UL)
     None => 0UL
   }
   let device_class = match find_field(fields, "Device Class") {
-    Some(v) => raw_u64(v)
+    Some(v) => raw_u64(v, unknown=127UL)
     None => 0UL
   }
   let industry_group = match find_field(fields, "Industry Group") {
-    Some(v) => raw_u64(v)
+    Some(v) => raw_u64(v, unknown=7UL)
     None => 0UL
   }
   let system_instance = match find_field(fields, "System Instance") {
-    Some(v) => raw_u64(v)
+    Some(v) => raw_u64(v, unknown=15UL)
     None => 0UL
   }
   let capable = match find_field(fields, "Arbitrary address capable") {
@@ -1111,7 +1161,7 @@ fn Replay::on_iso_request(
     control: -1,
     control_name: None,
     suspicious_lines: [],
-    window_end_us: rec.at_us + self.config.request_window_ms * 1000L,
+    window_end_us: window_end(rec.at_us, self.config.request_window_ms),
   })
 }
 
@@ -1169,193 +1219,149 @@ fn control_name(control : Int32) -> String {
 }
 
 ///|
-fn Replay::evaluate_requests(self : Replay) -> Unit {
-  let n = self.requests.length()
-  if n == 0 {
-    return
+// The displayed endpoint is saturated if the full window cannot be
+// represented. Decisions use elapsed time, including at Int64::max_value.
+fn window_end(start : Int64, ms : Int64) -> Int64 {
+  if ms <= 0L {
+    return start
   }
-  // Pass 1: candidate product deliveries per eligible request, and how many
-  // requests each broadcast product could answer.
-  let candidates : Array[Array[Int32]] = []
-  let counts : Map[Int32, Int32] = Map([])
-  for i in 0..<n {
-    let req = self.requests[i]
-    let cs : Array[Int32] = []
-    if req.eligible {
-      for p in self.products {
-        if p.interface == req.interface &&
-          p.source == req.responder &&
-          p.completed_us >= req.at_us &&
-          p.completed_us < req.window_end_us &&
-          p.first_us >= req.at_us &&
-          (p.completed_us > req.at_us || p.msg_index > req.order) {
-          cs.push(p.msg_index)
-          let c = match counts.get(p.msg_index) {
-            Some(v) => v + 1
-            None => 1
-          }
-          counts.set(p.msg_index, c)
-        }
-      }
-    }
-    candidates.push(cs)
+  if ms > (9223372036854775807L - start) / 1000L {
+    return 9223372036854775807L
   }
-  // Pass 2: classify each request.
-  for i in 0..<n {
-    let req = self.requests[i]
-    if !req.eligible {
-      continue
-    }
-    // Products completed inside the window but with a fragment before the
-    // request are suspicious, never a confirmed reply.
-    let suspicious : Array[Int32] = []
-    for p in self.products {
-      if p.interface == req.interface &&
-        p.source == req.responder &&
-        p.completed_us >= req.at_us &&
-        p.completed_us < req.window_end_us &&
-        p.first_us < req.at_us {
-        for ln in p.lines {
-          suspicious.push(ln)
-        }
-      }
-    }
-    let susp_sorted = finalize_lines(suspicious)
-    req.suspicious_lines.clear()
-    for ln in susp_sorted {
-      req.suspicious_lines.push(ln)
-    }
-    let neg_acks : Array[AckEvent] = []
-    let ack_zero : Array[AckEvent] = []
-    for ack in self.acks {
-      if ack.interface == req.interface &&
-        ack.sender == req.responder &&
-        ack.destination == req.requester &&
-        ack.target_pgn == req.target_pgn &&
-        ack.at_us >= req.at_us &&
-        ack.at_us < req.window_end_us {
-        if ack.control >= 1 && ack.control <= 3 {
-          neg_acks.push(ack)
-        } else if ack.control == 0 {
-          ack_zero.push(ack)
-        }
-      }
-    }
-    let window_full = self.end_us >= req.window_end_us
-    let cs = candidates[i]
-    let reply : Array[Int32] = []
-    if cs.length() == 0 {
-      if neg_acks.length() > 0 {
-        req.status = "negative_ack"
-        req.reason = "directed acknowledgement: " +
-          control_name(neg_acks[0].control)
-        req.control = neg_acks[0].control
-        req.control_name = Some(control_name(neg_acks[0].control))
-        for a in neg_acks {
-          reply.push(a.line)
-        }
-      } else if ack_zero.length() > 0 {
-        for a in ack_zero {
-          reply.push(a.line)
-        }
-        req.control = 0
-        req.control_name = Some("ACK")
-        if window_full {
-          req.status = "ack_only"
-          req.reason = "only ACK (control 0) observed; ACK is not a product reply"
-        } else {
-          req.status = "observation_insufficient"
-          req.reason = "log ended before the request window closed; only ACK observed"
-        }
-      } else if window_full {
-        req.status = "no_reply"
-        req.reason = "no matching product information or acknowledgement in window"
-        if req.suspicious_lines.length() > 0 {
-          req.reason = req.reason +
-            "; product completed in window but a fragment predates the request (suspicious)"
-        }
-      } else {
-        req.status = "observation_insufficient"
-        req.reason = "log ended before the request window closed"
-        if req.suspicious_lines.length() > 0 {
-          req.reason = req.reason +
-            "; a suspicious product completed in window with a pre-request fragment"
-        }
-      }
-    } else if cs.length() > 1 {
-      req.status = "ambiguous"
-      req.reason = "multiple product information replies in window"
-      for idx in cs {
-        match product_by_index(self.products, idx) {
-          Some(p) =>
-            for ln in p.lines {
-              reply.push(ln)
-            }
-          None => ()
-        }
-      }
-    } else {
-      let idx = cs[0]
-      let count = match counts.get(idx) {
-        Some(v) => v
-        None => 1
-      }
-      let p = match product_by_index(self.products, idx) {
-        Some(v) => v
-        None => {
-          req.status = "ambiguous"
-          req.reason = "product reply candidate disappeared"
-          continue
-        }
-      }
-      if neg_acks.length() > 0 {
-        req.status = "ambiguous"
-        req.reason = "conflicting product information and negative acknowledgement"
-        req.control = neg_acks[0].control
-        req.control_name = Some(control_name(neg_acks[0].control))
-        for ln in p.lines {
-          reply.push(ln)
-        }
-        for a in neg_acks {
-          reply.push(a.line)
-        }
-      } else if count > 1 {
-        req.status = "ambiguous"
-        req.reason = "same broadcast product information candidate for multiple requests"
-        for ln in p.lines {
-          reply.push(ln)
-        }
-      } else {
-        req.status = "matched"
-        req.reason = "time-associated broadcast product information within window"
-        req.product_line = Some(p.completion_line)
-        for ln in p.lines {
-          reply.push(ln)
-        }
-        for a in ack_zero {
-          reply.push(a.line)
-        }
-      }
-    }
-    let sorted = finalize_lines(reply)
-    req.reply_lines.clear()
-    for ln in sorted {
-      req.reply_lines.push(ln)
-    }
-  }
+  start + ms * 1000L
 }
 
 ///|
-fn product_by_index(
-  products : Array[ProductEvent],
-  idx : Int32,
-) -> ProductEvent? {
-  for p in products {
-    if p.msg_index == idx {
-      return Some(p)
+fn Replay::evaluate_requests(self : Replay) -> Unit {
+  let window = self.config.request_window_ms
+  // Records are ordered by time, then physical line. Count competing
+  // requests before deciding whether any one reply is unique.
+  let products : Array[Array[ProductEvent]] = []
+  let acks : Array[Array[AckEvent]] = []
+  let uses : Map[Int32, Int32] = Map([])
+  let mut first_product = 0
+  let mut first_ack = 0
+  for req in self.requests {
+    let ps = []
+    let replies = []
+    products.push(ps)
+    acks.push(replies)
+    if !req.eligible {
+      continue
+    }
+    while first_product < self.products.length() &&
+          self.products[first_product].msg_index <= req.order {
+      first_product += 1
+    }
+    for j in first_product..<self.products.length() {
+      let p = self.products[j]
+      if (p.completed_us - req.at_us) / 1000L >= window {
+        break
+      }
+      if p.interface != req.interface || p.source != req.responder {
+        continue
+      }
+      if p.first_us < req.at_us ||
+        (p.first_us == req.at_us && p.lines[0] <= req.line) {
+        for ln in p.lines {
+          req.suspicious_lines.push(ln)
+        }
+        continue
+      }
+      ps.push(p)
+      uses.set(p.completion_line, uses.get(p.completion_line).unwrap_or(0) + 1)
+    }
+    req.suspicious_lines.sort_by(fn(a, b) { a - b })
+    while first_ack < self.acks.length() &&
+          self.acks[first_ack].line <= req.line {
+      first_ack += 1
+    }
+    for j in first_ack..<self.acks.length() {
+      let ack = self.acks[j]
+      if (ack.at_us - req.at_us) / 1000L >= window {
+        break
+      }
+      if ack.interface == req.interface &&
+        ack.sender == req.responder &&
+        ack.destination == req.requester &&
+        ack.target_pgn == req.target_pgn {
+        replies.push(ack)
+        uses.set(ack.line, uses.get(ack.line).unwrap_or(0) + 1)
+      }
     }
   }
-  None
+  for i, req in self.requests {
+    if !req.eligible {
+      continue
+    }
+    let ps = products[i]
+    let replies = acks[i]
+    let full = (self.end_us - req.at_us) / 1000L >= window
+    let lines = []
+    let mut shared = false
+    let mut conflict = false
+    let mut control = 0
+    for p in ps {
+      if uses.get(p.completion_line).unwrap_or(0) > 1 {
+        shared = true
+      }
+      for ln in p.lines {
+        lines.push(ln)
+      }
+    }
+    for ack in replies {
+      lines.push(ack.line)
+      if uses.get(ack.line).unwrap_or(0) > 1 {
+        shared = true
+      }
+      // A bare ACK only confirms receipt. Distinct negative reasons conflict.
+      if ack.control > 0 {
+        if control != 0 && control != ack.control {
+          conflict = true
+        }
+        control = ack.control
+      }
+    }
+    for ln in finalize_lines(lines) {
+      req.reply_lines.push(ln)
+    }
+    if replies.length() > 0 && !conflict {
+      req.control = control
+      req.control_name = Some(control_name(req.control))
+    }
+    if conflict || (ps.length() > 0 && req.control > 0) {
+      req.status = "ambiguous"
+      req.reason = "conflicting acknowledgements or product information"
+    } else if shared {
+      req.status = "ambiguous"
+      req.reason = "same reply is a candidate for multiple requests"
+    } else if ps.length() > 1 {
+      req.status = "ambiguous"
+      req.reason = "multiple product information replies in window"
+    } else if ps.length() == 1 {
+      req.status = "matched"
+      req.reason = "time-associated broadcast product information within window"
+      req.product_line = Some(ps[0].completion_line)
+    } else if req.control > 0 {
+      req.status = "negative_ack"
+      req.reason = "directed acknowledgement: " + control_name(req.control)
+    } else if !full {
+      req.status = "observation_insufficient"
+      req.reason = "log ended before the request window closed"
+      if req.control == 0 {
+        req.reason = req.reason + "; only ACK observed"
+      }
+    } else if req.control == 0 {
+      req.status = "ack_only"
+      req.reason = "only ACK (control 0) observed; ACK is not a product reply"
+    } else {
+      req.status = "no_reply"
+      req.reason = "no matching product information or acknowledgement in window"
+    }
+    if req.suspicious_lines.length() > 0 {
+      req.reason = req.reason + "; excluded product with a pre-request fragment"
+    }
+  }
 }
 
 ///|
@@ -1398,6 +1404,14 @@ pub fn Replay::finish(self : Replay) -> ReplayResult {
       self.diagnostics.push({
         ..d,
         pgn: p.pgn,
+        destination: p.destination,
+        lines: self.evidence({
+          interface: name,
+          pgn: p.pgn,
+          source: p.source,
+          destination: p.destination.unwrap_or(-1),
+          sequence_id: p.sequence_id,
+        }),
         source: p.source,
         sequence_id: p.sequence_id,
         expected_frames: p.expected_frames,

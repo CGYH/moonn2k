@@ -203,6 +203,10 @@ fn replay_diag_json(d : @replay.ReplayDiagnostic) -> String {
   d.pgn.to_string() +
   ",\"source\":" +
   d.source.to_string() +
+  ",\"destination\":" +
+  opt_int_json(d.destination) +
+  ",\"lines\":" +
+  ints_json(d.lines) +
   ",\"sequence_id\":" +
   d.sequence_id.to_string() +
   ",\"frame_index\":" +

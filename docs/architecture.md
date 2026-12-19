@@ -62,12 +62,10 @@ configuration and time as a parameter: `ingest(frame, now_ms)` and
 deterministically and verify behaviour at `timeout - 1`, exactly at `timeout`,
 and after. The default (1000 ms) is documented as a project choice.
 
-The replay layer stores the timeline in 64-bit microseconds (to hold Unix
-timestamps), subtracts the first valid timestamp, and converts to relative
-Int32 milliseconds with floor rounding for the reassembler. If a relative gap
-can no longer be represented in Int32, every session is already older than any
-configured timeout: the replay expires them at a safe clock, rebases, and
-continues. No `epoch_ms` is ever stuffed into an Int32.
+Replay uses `ingest_us` and `expire_us` with 64-bit microsecond timestamps.
+The elapsed time since the last accepted fragment is compared directly to
+`timeout_ms * 1000`. An unrelated earlier record cannot change rounding at
+the timeout boundary. Millisecond API calls convert their inputs once.
 
 ## Replay state model
 
@@ -75,7 +73,8 @@ continues. No `epoch_ms` is ever stuffed into an Int32.
 
 - `reassemblers`: one `FastPacketReassembler` per interface (interface isolation);
 - `traces`: per-session `frame counter -> (line, at_us)` evidence, including
-  staged frames; cleared on restart and removed on completion;
+  staged frames. Evidence is discarded on timeout, restart or completion,
+  and rejected staged frames lose their individual entries.
 - `messages`: delivered messages with `lines`, `frame_lines`, `first_us`,
   `completed_us` and decoded fields;
 - `devices`: per (interface, source) arrays of 60928 / 126996 / 126464
@@ -83,7 +82,10 @@ continues. No `epoch_ms` is ever stuffed into an Int32.
   `identity_conflict` flag when claims/product identity changes at the same
   address;
 - `requests`, `products`, `acks`: enough event data to evaluate correlation at
-  `finish()` using absolute Int64 microseconds.
+  `finish()` using absolute Int64 microseconds. The caller feeds physical
+  lines in increasing order. Timestamps may tie. The first pass records all
+  candidates and counts uses by reply line. The second classifies requests
+  without assigning a shared reply to multiple requesters.
 
 `finish()` does **not** advance time. It snapshots live sessions into
 `IncompleteAtEof` diagnostics, evaluates requests, sorts devices, and returns
@@ -96,8 +98,7 @@ Every failure mode is a typed `ProtocolError` variant carrying structured
 context (PGN, field, expected/actual length, offsets, limits). Unknown PGNs
 are not errors: the router passes them through as data. CLI errors render the
 variant name as `code`, a human message, and ordered `context`. Lenient
-parsing attaches non-fatal `Diagnostic` findings instead of failing. Errors
-never embed machine paths, usernames or wall-clock stamps.
+parsing attaches non-fatal `Diagnostic` findings instead of failing. File-read errors in the native adapter include the supplied path.
 
 ## Bit order
 

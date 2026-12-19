@@ -141,17 +141,25 @@ struct Session {
   mut first_payload : Bytes
   /// Staged later frames while awaiting the first frame: (counter, chunk).
   staged : Array[(Int32, Bytes)]
-  mut last_ms : Int32
+  mut last_us : Int64
 }
 
 ///|
 struct Tombstone {
   key : SessionKey
-  /// Declared length and first-frame payload fingerprint: only the
-  /// byte-identical transfer is suppressed by later replay.
+  /// Duplicate detection compares the declared length and first chunk.
+  /// Sequence reuse with this same prefix is indistinguishable during retention.
   declared_length : Int32
   first_payload : Bytes
-  completed_ms : Int32
+  completed_us : Int64
+}
+
+///|
+/// Additional events when a single input has multiple consequences.
+pub enum ReassemblyNotice {
+  InvalidStagedFrame(Int32, String)
+  RestartedBeforeCompletion(SessionInfo)
+  TombstoneEvicted(Int32, Int32, Int32?, Int32)
 }
 
 ///|
@@ -160,15 +168,24 @@ pub struct FastPacketReassembler {
   config : ReassemblyConfig
   sessions : Map[SessionKey, Session]
   tombstones : Array[Tombstone]
+  notices : Array[ReassemblyNotice]
 }
 
 ///|
 /// Create a reassembler with the given configuration. Time is injected at
-/// every call site (`now_ms`), never read from the system.
+/// every call site (`now_us`), never read from the system.
 pub fn FastPacketReassembler::new(
   config : ReassemblyConfig,
 ) -> FastPacketReassembler {
-  { config, sessions: Map([]), tombstones: [], }
+  { config, sessions: Map([]), tombstones: [], notices: [], }
+}
+
+///|
+/// A bounded snapshot of secondary events from the last ingest call.
+pub fn FastPacketReassembler::last_notices(
+  self : FastPacketReassembler,
+) -> Array[ReassemblyNotice] {
+  self.notices.copy()
 }
 
 ///|
@@ -183,6 +200,7 @@ pub fn FastPacketReassembler::session_count(
 /// Drop every session and tombstone.
 pub fn FastPacketReassembler::clear(self : FastPacketReassembler) -> Unit {
   self.sessions.clear()
+  self.notices.clear()
   self.tombstones.clear()
 }
 
@@ -280,8 +298,8 @@ fn fast_diagnostic(
 }
 
 ///|
-fn Session::touch(self : Session, now_ms : Int32) -> Unit {
-  self.last_ms = now_ms
+fn Session::touch(self : Session, now_us : Int64) -> Unit {
+  self.last_us = now_us
 }
 
 ///|
@@ -323,16 +341,19 @@ fn FastPacketReassembler::remember_tombstone(
   key : SessionKey,
   declared : Int32,
   first_payload : Bytes,
-  now_ms : Int32,
+  now_us : Int64,
 ) -> Unit {
   self.tombstones.push({
     key,
     declared_length: declared,
     first_payload,
-    completed_ms: now_ms,
+    completed_us: now_us,
   })
-  while self.tombstones.length() > self.config.tombstone_capacity {
-    let _evicted = self.tombstones.remove(0)
+  if self.tombstones.length() > self.config.tombstone_capacity {
+    let old = self.tombstones.remove(0).key
+    self.notices.push(
+      TombstoneEvicted(old.pgn, old.source, old.destination, old.sequence_id),
+    )
   }
 }
 
@@ -382,7 +403,7 @@ fn Session::store_later_payload(
 
 ///|
 /// Allocate a fresh AwaitingFirstFrame session.
-fn new_session(key : SessionKey, now_ms : Int32) -> Session {
+fn new_session(key : SessionKey, now_us : Int64) -> Session {
   {
     key,
     declared_length: -1,
@@ -391,7 +412,7 @@ fn new_session(key : SessionKey, now_ms : Int32) -> Session {
     received: FixedArray::make(0, false),
     first_payload: b"",
     staged: [],
-    last_ms: now_ms,
+    last_us: now_us,
   }
 }
 
@@ -402,11 +423,11 @@ fn FastPacketReassembler::complete_session(
   self : FastPacketReassembler,
   s : Session,
   id : @identifier.CanId,
-  now_ms : Int32,
+  now_us : Int64,
 ) -> ReassemblyEvent {
   let payload = Bytes::makei(s.declared_length, fn(i) { s.payload[i] })
   self.sessions.remove(s.key)
-  self.remember_tombstone(s.key, s.declared_length, s.first_payload, now_ms)
+  self.remember_tombstone(s.key, s.declared_length, s.first_payload, now_us)
   ReassemblyEvent::Completed({
     id,
     pgn: id.pgn(),
@@ -425,22 +446,8 @@ fn FastPacketReassembler::activate_session(
   id : @identifier.CanId,
   declared : Int32,
   first_payload : Bytes,
-  now_ms : Int32,
+  now_us : Int64,
 ) -> ReassemblyEvent {
-  let key = s.key
-  let min_len = if allows_small_fast_packet(key.pgn) {
-    1
-  } else {
-    @message.FAST_PACKET_MIN
-  }
-  if declared < min_len || declared > @message.FAST_PACKET_MAX {
-    return reject(
-      "declared length outside the allowed Fast Packet range", key, 0,
-    )
-  }
-  if first_payload.length() < 6 {
-    return reject("first frame must carry 6 payload bytes", key, 0)
-  }
   s.declared_length = declared
   s.expected_frames = expected_frames_for(declared)
   s.payload = FixedArray::make(declared, b'\xff')
@@ -451,17 +458,19 @@ fn FastPacketReassembler::activate_session(
   for i in 0..<first_copy {
     s.payload[i] = first_payload.at(i)
   }
-  // Fold staged frames in ascending frame counter order; invalid staged
-  // frames are dropped (they were bounded while staging).
+  // The declared length makes staged counters and lengths checkable.
   let sorted = s.staged.copy()
   s.staged.clear()
   sorted.sort_by(fn(a, b) { a.0 - b.0 })
   for pair in sorted {
-    let _r = s.store_later_payload(pair.0, pair.1)
+    match s.store_later_payload(pair.0, pair.1) {
+      Ok(_) => ()
+      Err(reason) => self.notices.push(InvalidStagedFrame(pair.0, reason))
+    }
   }
-  s.touch(now_ms)
+  s.touch(now_us)
   if s.count_received() == s.expected_frames {
-    return self.complete_session(s, id, now_ms)
+    return self.complete_session(s, id, now_us)
   }
   ReassemblyEvent::Accepted(s.session_info())
 }
@@ -473,12 +482,23 @@ fn FastPacketReassembler::ingest_first(
   key : SessionKey,
   id : @identifier.CanId,
   data : Bytes,
-  now_ms : Int32,
+  now_us : Int64,
 ) -> ReassemblyEvent {
   if data.length() < 8 {
     return reject("first frame must be 8 bytes", key, 0)
   }
   let declared = data.at(1).to_int()
+  // Validate before replacing a live session or consuming staged frames.
+  let min_len = if allows_small_fast_packet(key.pgn) {
+    1
+  } else {
+    @message.FAST_PACKET_MIN
+  }
+  if declared < min_len || declared > @message.FAST_PACKET_MAX {
+    return reject(
+      "declared length outside the allowed Fast Packet range", key, 0,
+    )
+  }
   let first_payload = Bytes::makei(6, fn(i) { data.at(2 + i) })
   // Late replay of a completed transfer: suppress via tombstone.
   if self.is_tombstoned_first(key, declared, first_payload) {
@@ -502,13 +522,16 @@ fn FastPacketReassembler::ingest_first(
         }
         let previous = s.session_info()
         self.sessions.remove(key)
-        let fresh = new_session(key, now_ms)
+        let fresh = new_session(key, now_us)
         let event = self.activate_session(
-          fresh, id, declared, first_payload, now_ms,
+          fresh, id, declared, first_payload, now_us,
         )
         match event {
           ReassemblyEvent::Rejected(_) => event
-          ReassemblyEvent::Completed(_) => event
+          ReassemblyEvent::Completed(_) => {
+            self.notices.push(RestartedBeforeCompletion(previous))
+            event
+          }
           _ => {
             let _ = self.sessions.set(key, fresh)
             ReassemblyEvent::Restarted(previous)
@@ -517,7 +540,7 @@ fn FastPacketReassembler::ingest_first(
       } else {
         // AwaitingFirstFrame: this first frame activates the session.
         let event = self.activate_session(
-          s, id, declared, first_payload, now_ms,
+          s, id, declared, first_payload, now_us,
         )
         match event {
           ReassemblyEvent::Rejected(_) => {
@@ -534,8 +557,8 @@ fn FastPacketReassembler::ingest_first(
           SessionLimitExceeded(limit=self.config.max_sessions),
         )
       }
-      let s = new_session(key, now_ms)
-      let event = self.activate_session(s, id, declared, first_payload, now_ms)
+      let s = new_session(key, now_us)
+      let event = self.activate_session(s, id, declared, first_payload, now_us)
       match event {
         ReassemblyEvent::Rejected(_) => event
         ReassemblyEvent::Completed(_) => event
@@ -556,14 +579,14 @@ fn FastPacketReassembler::ingest_later(
   id : @identifier.CanId,
   frame_counter : Int32,
   data : Bytes,
-  now_ms : Int32,
+  now_us : Int64,
 ) -> ReassemblyEvent {
   match self.sessions.get(key) {
     Some(s) =>
       if s.expected_frames >= 0 {
-        return self.ingest_later_active(s, id, frame_counter, data, now_ms)
+        return self.ingest_later_active(s, id, frame_counter, data, now_us)
       } else {
-        return self.ingest_later_staging(s, frame_counter, data, now_ms)
+        return self.ingest_later_staging(s, frame_counter, data, now_us)
       }
     None => {
       // Tombstoned transfers swallow their own late frames.
@@ -580,9 +603,12 @@ fn FastPacketReassembler::ingest_later(
           SessionLimitExceeded(limit=self.config.max_sessions),
         )
       }
-      let s = new_session(key, now_ms)
+      if self.config.max_staged_frames <= 0 {
+        return reject("staging buffer full", key, frame_counter)
+      }
+      let s = new_session(key, now_us)
       let _ = self.sessions.set(key, s)
-      self.ingest_later_staging(s, frame_counter, data, now_ms)
+      self.ingest_later_staging(s, frame_counter, data, now_us)
     }
   }
 }
@@ -594,7 +620,7 @@ fn FastPacketReassembler::ingest_later_active(
   id : @identifier.CanId,
   frame_counter : Int32,
   data : Bytes,
-  now_ms : Int32,
+  now_us : Int64,
 ) -> ReassemblyEvent {
   let key = s.key
   if frame_counter >= s.expected_frames {
@@ -637,9 +663,9 @@ fn FastPacketReassembler::ingest_later_active(
   match s.store_later_payload(frame_counter, chunk) {
     Err(reason) => reject(reason, key, frame_counter)
     Ok(_) => {
-      s.touch(now_ms)
+      s.touch(now_us)
       if s.count_received() == s.expected_frames {
-        self.complete_session(s, id, now_ms)
+        self.complete_session(s, id, now_us)
       } else {
         ReassemblyEvent::Accepted(s.session_info())
       }
@@ -653,13 +679,9 @@ fn FastPacketReassembler::ingest_later_staging(
   s : Session,
   frame_counter : Int32,
   data : Bytes,
-  now_ms : Int32,
+  now_us : Int64,
 ) -> ReassemblyEvent {
   let key = s.key
-  // Bounded staging.
-  if s.staged.length() >= self.config.max_staged_frames {
-    return reject("staging buffer full", key, frame_counter)
-  }
   let chunk = later_chunk(data)
   for pair in s.staged {
     if pair.0 == frame_counter {
@@ -680,18 +702,33 @@ fn FastPacketReassembler::ingest_later_staging(
       )
     }
   }
+  // At capacity, duplicates still take the idempotent path above.
+  if s.staged.length() >= self.config.max_staged_frames {
+    return reject("staging buffer full", key, frame_counter)
+  }
   s.staged.push((frame_counter, chunk))
-  s.touch(now_ms)
+  s.touch(now_us)
   ReassemblyEvent::Accepted(s.session_info())
 }
 
 ///|
-/// Ingest one CAN frame at virtual time `now_ms`.
+/// Ingest a frame at an injected millisecond time.
 pub fn FastPacketReassembler::ingest(
   self : FastPacketReassembler,
   frame : @frame.CanFrame,
   now_ms : Int32,
 ) -> ReassemblyEvent {
+  self.ingest_us(frame, now_ms.to_int64() * 1000L)
+}
+
+///|
+/// Microsecond clock for replay, with no per-frame rounding or epoch conversion.
+pub fn FastPacketReassembler::ingest_us(
+  self : FastPacketReassembler,
+  frame : @frame.CanFrame,
+  now_us : Int64,
+) -> ReassemblyEvent {
+  self.notices.clear()
   let data = frame.data
   match parse_transport(data) {
     None =>
@@ -704,9 +741,11 @@ pub fn FastPacketReassembler::ingest(
       let id = frame.id
       let key = key_of(id, sequence_id)
       if frame_counter == 0 {
-        self.ingest_first(key, id, data, now_ms)
+        self.ingest_first(key, id, data, now_us)
+      } else if data.length() < 2 {
+        reject("continuation has no payload", key, frame_counter)
       } else {
-        self.ingest_later(key, id, frame_counter, data, now_ms)
+        self.ingest_later(key, id, frame_counter, data, now_us)
       }
     }
   }
@@ -774,6 +813,9 @@ pub fn FastPacketReassembler::pending_sessions(
     if a.source != b.source {
       return a.source - b.source
     }
+    if a.destination != b.destination {
+      return a.destination.unwrap_or(-1) - b.destination.unwrap_or(-1)
+    }
     a.sequence_id - b.sequence_id
   })
   out
@@ -781,15 +823,25 @@ pub fn FastPacketReassembler::pending_sessions(
 
 ///|
 /// Expire sessions and tombstones whose inactivity age reached the
-/// configured timeout, at virtual time `now_ms`. Returns what was removed.
+/// configured timeout in milliseconds. Returns what was removed.
 pub fn FastPacketReassembler::expire(
   self : FastPacketReassembler,
   now_ms : Int32,
 ) -> Array[ExpiredSession] {
+  self.expire_us(now_ms.to_int64() * 1000L)
+}
+
+///|
+/// Expire active transfers and completion records using elapsed microseconds.
+pub fn FastPacketReassembler::expire_us(
+  self : FastPacketReassembler,
+  now_us : Int64,
+) -> Array[ExpiredSession] {
+  let timeout_us = self.config.timeout_ms.to_int64() * 1000L
   let expired : Array[ExpiredSession] = []
   let dead_keys : Array[SessionKey] = []
   for key, s in self.sessions {
-    if now_ms - s.last_ms >= self.config.timeout_ms {
+    if now_us - s.last_us >= timeout_us {
       dead_keys.push(key)
       let received_frames : Array[Int32] = []
       let missing_frames : Array[Int32] = []
@@ -834,7 +886,7 @@ pub fn FastPacketReassembler::expire(
   }
   let keep : Array[Tombstone] = []
   for t in self.tombstones {
-    if now_ms - t.completed_ms >= self.config.timeout_ms {
+    if now_us - t.completed_us >= timeout_us {
       // Tombstone ageing is not packet loss: no expected/received sets.
       expired.push({
         pgn: t.key.pgn,

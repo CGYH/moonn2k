@@ -85,3 +85,34 @@ The 0.1.2 scope (10 PGNs, no log replay) is historical.
   behaviour as the only correct answer.
 - Unknown PGNs in replay are carried as raw single-frame records; the replay
   format does not guess a transport for them.
+
+## Replay policies
+
+- Equal timestamps follow physical line order. Every contributing product
+  fragment must follow the request. A delivery with earlier fragments is
+  listed in `suspicious_lines`. A reply shared by several requests, distinct
+  negative controls, or a product together with a negative control yields
+  `ambiguous`. ACK alone confirms receipt. A subsequent negative control
+  determines the outcome and both lines remain in `reply_lines`.
+- A complete product must arrive before the 2000 ms endpoint. Near the maximum
+  Int64 timestamp the displayed `window_end_us` saturates. Classification
+  uses the actual elapsed time. The 1000 ms fragment timeout is independent.
+- Each interface holds up to 32 pending transfers by default. An identical
+  first chunk and declared length on the same key are treated as a duplicate
+  while a completion record survives. Without a new first frame, later
+  fragments on a recently completed key are also suppressed. Sequence reuse
+  with an identical prefix cannot be distinguished from retransmission.
+  Reusing a key while earlier fragments are in flight can also make ownership
+  of those fragments uncertain. Completion history expires at the configured
+  timeout or on capacity eviction (16 records by default). After eviction,
+  replay may deliver that key again. `TombstoneEvicted` and `TombstoneExpired`
+  describe history cleanup.
+- `last_notices()` exposes additional events from the most recent reassembler
+  call, including a staged fragment rejected once its length becomes known.
+  Replay reports the original bad line, keeps valid fragments and returns
+  protocol exit code 4. Format errors take priority. The native CLI loads
+  the input file and retains its report in memory.
+- Device numeric observations retain unsigned wire codes, including declared
+  missing codes. Use the message's typed fields to distinguish unavailable,
+  reserved and out-of-range values. Product text accepts printable ASCII,
+  stops at NUL or 0xFF, and re-encodes with NUL padding.

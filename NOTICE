@@ -9,6 +9,10 @@ open-source canboat project (https://github.com/canboat/canboat),
 licensed under the Apache License, Version 2.0. See THIRD_PARTY.md for
 pinned versions and usage notes.
 
+CANboat version v9.2.0
+(C) 2009-2026, Kees Verruijt, Harlingen, The Netherlands.
+Field metadata and lookup tables adapted from docs/canboat.json.
+
 NMEA 2000 is a proprietary standard of the National Marine Electronics
 Association. This project is an independent implementation based on
 public information; it is neither endorsed by nor affiliated with NMEA.

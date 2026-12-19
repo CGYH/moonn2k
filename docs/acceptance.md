@@ -42,7 +42,11 @@ marked. Each row is exercised by tests in `src/pgn/pgn_test.mbt` /
 | Line format `(sec.usec) iface 8hexID#data`, LF/CRLF, case-insensitive hex, blank skip, physical line numbers | `parse_log_line`; `replay parser` tests; `malformed.log` | pass |
 | Invalid time, backward time, standard frame, CAN FD, remote, error frame, odd nibble, too long, bad hex, malformed | `replay parser` + `backward time` + CLI format test; `malformed.log` (exit 3) | pass |
 | Illegal records never join next message | malformed.log line 10 still decodes 59904 alone | pass |
-| 64-bit microsecond time; relative ms floor rounding; long gap overflow handling; large absolute epoch | `clock_for`; timeout boundary tests; explicit advance test; large-epoch test | pass |
+| 64-bit elapsed time, sub-ms precision, long gaps, large absolute epoch | `ingest_us`, `expire_us`, `timeout depends only on elapsed microseconds since progress`, explicit advance test | pass |
+| Evidence after timeout, destination isolation, restart, invalid staged chunks, completion history, terminal replay | `src/replay/evidence_test.mbt` | pass |
+| Same-time precedence, shared ACKs, conflicting controls, timestamp saturation | `src/replay/evidence_test.mbt`, `ack-controls.log` | pass |
+| Invalid typed inputs and mismatched sentinel codes | `src/pgn/encoding_errors_test.mbt` | pass |
+| Large depth precision, PGN validation, control characters, payload length context | `src/cli/precision_test.mbt` | pass |
 | Per-interface isolation and session key (iface, pgn, source, dst, seq) | `replay interface isolation` test | pass |
 | Expire before same-time ingest; equal timestamps keep order | `process_record`; `advance_to`; boundary tests | pass |
 | Expired/pending sessions report observed/expected/missing frame sets | `ExpiredSession`, `PendingSession`; missing-5 tests | pass |
@@ -73,10 +77,10 @@ moon fmt --check                        exit 0
 moon check --target all --deny-warn     exit 0
 moon build --target all                 exit 0
 moon test --target all                  exit 0
-  wasm      : Total tests: 159, passed: 159, failed: 0.
-  wasm-gc   : Total tests: 159, passed: 159, failed: 0.
-  js        : Total tests: 159, passed: 159, failed: 0.
-  native    : Total tests: 159, passed: 159, failed: 0.
+  wasm      : Total tests: 177, passed: 177, failed: 0.
+  wasm-gc   : Total tests: 177, passed: 177, failed: 0.
+  js        : Total tests: 177, passed: 177, failed: 0.
+  native    : Total tests: 177, passed: 177, failed: 0.
 moon run cmd/n2k --target native -- selftest          exit 0
 moon run examples/basic_decode --target native        exit 0
 moon run examples/virtual_vessel --target native      exit 0

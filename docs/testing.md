@@ -41,7 +41,7 @@ release verified locally (`0.1.20261126`, moonc v1.0.0-rc1).
 | simulator | determinism, time steps, transports, stack pass-through, field equality |
 | CLI | `id`/`decode`/`decode-frame`/`fast-send`/`simulate`/`replay`/`selftest`, exit codes 0/2/3/4/6, stream separation, envelope shape, strict length, numeric precision, enum fixes, replay format/protocol error envelopes |
 
-Current verified totals on all four test targets: **159 tests, 159 passed,
+Current verified totals on all four test targets: **177 tests, 177 passed,
 0 failed** (wasm, wasm-gc, JS, native). The 0.1.2 baseline had 117 tests; the old 10-PGN
 tests were updated to the strict-length/sentinel contract rather than deleted,
 and the earlier `hello` bootstrap placeholder was removed.
@@ -58,17 +58,16 @@ and the earlier `hello` bootstrap placeholder was removed.
 - `fixtures/replay/` — synthetic candump logs with independent expectations in
   `fixtures/replay/README.md`:
   `demo-23.log`, `missing-5.log`, `negative-ack.log`, `ack-only.log`,
-  `ack-controls.log`, `device-summary.log`, `malformed.log`.
+  `ack-controls.log`, `device-summary.log`, `turn-demo.log`, `malformed.log`.
 
 Round-trip tests prove internal consistency only; wire compatibility rests on
 the pinned canboat layouts and hand-derived vectors (THIRD_PARTY.md).
 
 ## Determinism and time
 
-- Core and replay packages take injected time. Replay stores 64-bit
-  microseconds, subtracts the first valid timestamp before converting to
-  relative Int32 milliseconds for the reassembler (floor rounding), and handles
-  relative overflow by expiring everything at a safe clock then rebasing.
+- Core and replay packages take injected time. Replay uses 64-bit
+  microseconds through reassembly. Tests cover 999999 us, 1000000 us,
+  a large epoch, and transfers spanning the 32-bit millisecond boundary.
 - EOF does not advance time: `finish()` reports incomplete sessions as
   `IncompleteAtEof`; only `advance_to` / later records trigger
   `SessionTimeout`.

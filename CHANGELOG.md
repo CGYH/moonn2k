@@ -21,7 +21,7 @@ Format based on Keep a Changelog; versioning is SemVer-ish (0.x during developme
   errors, unknown function code preservation, and Fast Packet support for
   1/4/7-byte short payloads for this PGN only.
 - Pure MoonBit `src/replay` package: candump-style line parser, 64-bit
-  microsecond timeline with relative-ms reassembly clock, per-interface
+  microsecond timeline through reassembly, per-interface
   FastPacket reassembly, evidence lines for every delivered message, timeout
   vs EOF diagnostics, device summary (`claimed`/`product`/`pgn_list`
   observations, declared vs observed PGNs, identity conflict flag), and
@@ -54,10 +54,21 @@ Format based on Keep a Changelog; versioning is SemVer-ish (0.x during developme
   industry lookups now decode as lookups with their declared sentinels.
 - `moon.mod` version and `@cli.VERSION` bumped to `0.2.0` (two literals kept
   in sync). The 0.1.2 scope is now historical.
-- Tests: 159 per target (was 117); old 10-PGN tests updated to the strict and
+- Tests: 177 per target (was 117); old 10-PGN tests updated to the strict and
   sentinel contract; new replay, 126464 and new-PGN suites added.
 
+- The old placeholder root package and `hello()` were removed. Import
+  subpackages such as `CGYH/moonn2k/src/pgn` and `CGYH/moonn2k/src/replay`.
+- Explicit sentinel variants must match their declared field codes. Numeric
+  fields reject text, opaque bytes and negative values for unsigned fields.
+
 ### Fixed
+- Reassembly now retains microsecond precision across long logs. Timeout
+  and restart clear evidence. Staged length errors cite their original lines.
+- Same-time predecessors cannot answer a later request. Shared responses and
+  conflicting negative controls retain all candidate lines as ambiguous.
+- JSON rendering escapes control characters and scales large raw counts
+  without adding spurious fractional digits.
 - `Replay::finish` is now terminal and idempotent: a second call returns the same result without appending duplicate `IncompleteAtEof` diagnostics or re-evaluating requests.
 - Reassembler no longer leaves a phantom session after a one-frame (<= 6
   payload bytes) 126464 transfer completes on its first frame.

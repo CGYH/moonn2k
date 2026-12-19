@@ -9,7 +9,7 @@
 pub(all) enum Transport {
   /// Payload fit in one classic CAN frame (0..8 bytes).
   SingleFrame
-  /// Payload was transported via Fast Packet (9..223 bytes).
+  /// Payload was transported via Fast Packet (9..223 bytes, 1..223 for PGN 126464).
   FastPacket
 }
 
@@ -28,7 +28,7 @@ pub(all) struct Message {
   id : @identifier.CanId
   /// Parameter group number derived from the identifier.
   pgn : @identifier.Pgn
-  /// Payload bytes (0..8 single frame, 9..223 fast packet).
+  /// Payload bytes (0..8 single frame, 9..223 fast packet, 1..223 for PGN 126464).
   payload : Bytes
   transport : Transport
   /// Number of CAN frames the payload was carried in (1..32).

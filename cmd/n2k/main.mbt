@@ -36,13 +36,15 @@ async fn main {
   let out = if args.length() > 0 && args[0] == "replay" {
     match @cli.replay_file_path(args) {
       None => @cli.run(args)
-      Some(path) =>
-        if @fs.exists(path) {
-          let lines = @fs.read_lines(path)
-          @cli.run_replay_lines(args, lines)
-        } else {
-          @cli.run_replay_missing_file(args)
+      Some(path) => {
+        let lines = @fs.read_lines(path) catch {
+          _ => {
+            emit(@cli.run_replay_missing_file(args))
+            return
+          }
         }
+        @cli.run_replay_lines(args, lines)
+      }
     }
   } else {
     @cli.run(args)

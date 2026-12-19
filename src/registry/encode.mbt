@@ -127,8 +127,16 @@ fn raw_for_write(
     @codec.Physical(raw, _, _) => check_unsigned_fits(pgn, f, raw)
     @codec.Lookup(raw, _) => check_unsigned_fits(pgn, f, raw)
     @codec.Bits(raw) => check_unsigned_fits(pgn, f, raw)
-    @codec.OutOfRangeValue(raw) => check_unsigned_fits(pgn, f, raw)
-    @codec.ReservedValue(raw) => check_unsigned_fits(pgn, f, raw)
+    @codec.OutOfRangeValue(raw) if f.out_of_range_raw == Some(raw) =>
+      check_unsigned_fits(pgn, f, raw)
+    @codec.ReservedValue(raw) if f.reserved_raw == Some(raw) =>
+      check_unsigned_fits(pgn, f, raw)
+    @codec.OutOfRangeValue(_) | @codec.ReservedValue(_) =>
+      raise @protocol.InvalidFieldValue(
+        pgn~,
+        field=f.name,
+        reason="sentinel does not match this field's declaration",
+      )
     @codec.Signed(v) => {
       check_signed_fits(pgn, f, v)
       v.reinterpret_as_uint64()
@@ -170,6 +178,17 @@ fn check_signed_fits(
   f : PgnField,
   v : Int64,
 ) -> Unit raise @protocol.ProtocolError {
+  if f.field_type != Signed {
+    if v < 0L {
+      raise @protocol.InvalidFieldValue(
+        pgn~,
+        field=f.name,
+        reason="negative value for an unsigned field",
+      )
+    }
+    let _ = check_unsigned_fits(pgn, f, v.reinterpret_as_uint64())
+    return
+  }
   if f.bit_length < 64 {
     let limit = 1L << (f.bit_length - 1)
     if v < -limit || v > limit - 1L {
@@ -190,6 +209,14 @@ fn write_field(
   f : PgnField,
   value : @codec.FieldValue,
 ) -> Unit raise @protocol.ProtocolError {
+  if (f.field_type == Text) != (value is @codec.Text(_)) ||
+    (f.field_type == Opaque) != (value is @codec.Bytes(_)) {
+    raise @protocol.InvalidFieldValue(
+      pgn~,
+      field=f.name,
+      reason="text or byte value does not match field type",
+    )
+  }
   match value {
     @codec.Text(s) => encode_text(writer, pgn, f, s)
     @codec.Bytes(b) => {

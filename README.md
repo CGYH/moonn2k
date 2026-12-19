@@ -67,7 +67,7 @@ pinned at `canboat/canboat@6ce848c6048ae81414c90dd3cee57699f98c6738`
 ReservedValue. See `THIRD_PARTY.md`, `docs/pgn-support.md` and
 `fixtures/pgn20-vectors.json`.
 
-Strict length policy: fixed layouts require the exact byte length. Upper
+Strict length policy: fixed layouts require the exact byte length. Shorter
 upstream `MinLength` variants (e.g. 132 bytes for 126996, 6 bytes for 127258)
 are rejected with a PGN/expected/actual error; 59904 is exactly 3 bytes with no
 padding, and 126464 validates `1 + 3n` bytes after reassembly.
@@ -111,9 +111,11 @@ archive path answers `403 Forbidden`. The compiler floor is therefore
 enforced by an assertion rather than by pinning the download; see
 `.github/scripts/install-toolchain.sh`.
 
-Then:
+From a fresh checkout, run the following commands.
 
 ```bash
+git clone https://github.com/CGYH/moonn2k.git
+cd moonn2k
 moon check --deny-warn
 moon test
 moon run cmd/n2k --target native -- id 0x19F80196
@@ -177,7 +179,9 @@ Input is a candump-style text log, one physical line per record:
 - `devices` are keyed by `(interface, source)` and keep separate
   `address_claims` (60928), `product_infos` (126996) and `pgn_lists` (126464)
   observations with their lines; `declared_tx`/`declared_rx` come only from
-  valid 126464 Function Code 0/1, while `observed_tx` lists delivered PGNs.
+  valid 126464 Function Code 0/1. `observed_tx` includes decoded messages and
+  unknown raw frames. Incomplete transfers and known payloads with decoding
+  errors supply no device evidence.
 - Directed 59904 requests for 126996 are correlated over a left-closed,
   right-open 2000 ms window: `matched`, `negative_ack` (controls 1/2/3),
   `ack_only` (control 0), `no_reply`, `observation_insufficient` or
@@ -187,9 +191,13 @@ Input is a candump-style text log, one physical line per record:
 - Malformed lines get a line-numbered diagnostic and never join the next
   valid message. File end does **not** advance time; incomplete sessions are
   reported as `IncompleteAtEof` with `received_frames` / `missing_frames`.
+  These are zero-based counters. Diagnostic `lines` gives one-based source
+  lines and `destination` distinguishes PDU1 transfers to different devices.
+  See [replay policies and limits](docs/protocol-scope.md#replay-policies).
 
 Exit codes: `0` success, `2` usage, `3` input/format, `4` protocol, `6`
-selftest failure. For `replay --json`, the analysis envelope is always written
+selftest failure. Usage and file-open failures go to stderr. After the file
+is read, `replay --json` writes the analysis envelope
 to stdout (processed records included); on format/protocol errors `ok` is
 false, an `error` object is present and the exit code is 3 or 4 (format takes
 priority). Valid logs with missing fragments, no reply or explicit negative
@@ -201,7 +209,7 @@ acknowledgements are findings and still exit 0.
 moon fmt --check                 # formatting gate
 moon check --target all --deny-warn   # compile gate
 moon build --target all
-moon test --target all           # 159 tests per backend
+moon test --target all           # 177 tests per backend
 moon run cmd/n2k --target native -- selftest
 moon run examples/basic_decode --target native
 moon run examples/virtual_vessel --target native
@@ -209,8 +217,7 @@ moon run examples/virtual_vessel --target native
 
 The pure core never reads files, never touches the wall clock and never opens
 a network socket. Fast Packet reassembly receives its time at every call site
-(`now_ms`), and the replay package receives both text lines and timestamps
-(`at_us` in 64-bit microseconds; relative milliseconds for the reassembler).
+in milliseconds or microseconds. Replay uses 64-bit microseconds throughout.
 File reading for `replay` lives only in `cmd/n2k`'s native adapter
 (`moonbitlang/core/async/fs`); other targets compile the synchronous entry and
 report that replay needs the native file reader.
@@ -253,5 +260,5 @@ public information, not endorsed by or affiliated with NMEA.
 0.2.0: 20 PGNs, strict payload lengths and declared sentinels, variable
 126464 list, 64-bit replay time, device summary and ISO request correlation.
 The 0.1.2 scope (10 PGNs, no replay) remains documented as historical.
-Parts of this project were developed with AI coding assistance; all code and
-tests were reviewed and verified by the maintainers before release.
+AI coding tools assisted with implementation, tests and documentation.
+See [verification](docs/acceptance.md) for reproducible checks.

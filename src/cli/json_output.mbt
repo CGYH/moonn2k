@@ -22,6 +22,20 @@ pub fn format_double(v : Double) -> String {
   let a = if neg { -v } else { v }
   let scale = 100000000000.0
   let scaled = (a * scale + 0.5).to_int64()
+  render_fixed(scaled, neg)
+}
+
+///|
+/// All supported field resolutions are integer multiples of 1e-11.
+/// Scale the unit first so a large raw count cannot amplify rounding noise.
+fn format_count(raw : Int64, resolution : Double, offset : Double) -> String {
+  let unit = (resolution * 100000000000.0 + 0.5).to_int64()
+  let scaled = raw * unit + (offset * 100000000000.0).to_int64()
+  render_fixed(if scaled < 0L { -scaled } else { scaled }, scaled < 0L)
+}
+
+///|
+fn render_fixed(scaled : Int64, neg : Bool) -> String {
   let whole = scaled / 100000000000L
   let frac = scaled % 100000000000L
   let sign = if neg && scaled != 0L { "-" } else { "" }
@@ -57,21 +71,7 @@ pub fn u64_to_string(v : UInt64) -> String {
 ///|
 /// JSON string escape for a String value (quotes included).
 pub fn json_string(s : String) -> String {
-  let out = StringBuilder()
-  out.write_char('"')
-  for ch in s {
-    if ch == '"' {
-      out.write_string("\\\"")
-    } else if ch == '\\' {
-      out.write_string("\\\\")
-    } else if ch == '\n' {
-      out.write_string("\\n")
-    } else {
-      out.write_char(ch)
-    }
-  }
-  out.write_char('"')
-  out.to_string()
+  @json.Json::string(s).stringify(escape_slash=false)
 }
 
 ///|

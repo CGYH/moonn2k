@@ -27,9 +27,8 @@ pub fn frame_count_for(declared_length : Int32) -> Int32 {
 
 ///|
 /// Segment a payload into Fast Packet frames.
-/// Payloads of 0..8 bytes are rejected here by design: they belong on the
-/// single-frame path and the caller decides. Payloads over 223
-/// bytes exceed the Fast Packet capacity. `sequence_id` must be 0..7.
+/// PGN 126464 allows 1..223 bytes. All other Fast Packet payloads
+/// must contain 9..223 bytes. `sequence_id` must be 0..7.
 pub fn segment(
   id : @identifier.CanId,
   payload : Bytes,

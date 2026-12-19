@@ -39,7 +39,7 @@ per-field tables. Independent hand-built vectors are in
 `fixtures/pgn20-vectors.json` and `fixtures/pgn-vectors.json`.
 
 Public message descriptions and explicit limits were also checked against the
-NMEA 2000 PGN Web Report 3.002 (86-page PDF, SHA-256
+[NMEA 2000 PGN Web Report 3.002](https://web.nmea.org/External/WCPages/WCWebContent/webcontentpage.aspx?ContentID=189) (86-page PDF, SHA-256
 `246310fcb8a0041a924233ae112c5ced05e8c0c232c88872fa809cb032b1b100`), for
 example: 59904 is 3 bytes with no padding (p.1); 126464 is the PGN list (p.6);
 126996 is Product Information (p.12); 127245/127257 (p.14–15); 129025
@@ -87,7 +87,7 @@ Capabilities covered by the subset endpoint:
 | 29-bit CAN ID | parse/construct priority, reserved, data page, PF, PS, source; PDU1/PDU2 split and PGN derivation | `src/identifier`, `fixtures/identifier.json` |
 | Classic CAN frame | hard 0..8 byte bound; canonical hex input/output; structured length/hex errors | `src/frame` |
 | Bit codecs | LSB-first, 1..64-bit windows, unaligned and signed reads/writes, bounds errors | `src/bits` |
-| Fixed layouts | exact-length check for the 20 layouts; unknown PGN passthrough; declared sentinels | `src/registry`, `src/pgn` |
+| Fixed layouts | exact-length check for the 19 fixed layouts; unknown PGN passthrough; declared sentinels | `src/registry`, `src/pgn` |
 | Variable list | 126464 `1+3n` (`0 <= n <= 74`), tail/code/oversize errors, short Fast Packet routing | `src/pgn/pgn20_test.mbt` |
 | Fast Packet | 9..223 bytes for ordinary PGNs (126464: 1..223 after reassembly); 6/7-byte chunks; sequence ids 0..7; at most 32 frames | `src/fast_packet`, `fixtures/fast_packet.json` |
 | Reassembly | out-of-order staging, idempotent duplicates, conflicts, restart, timeout, resource caps, tombstones | `src/fast_packet`, `src/replay` |

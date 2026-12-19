@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/core/json",
   "CGYH/moonn2k/src/protocol",
   "CGYH/moonn2k/src/identifier",
   "CGYH/moonn2k/src/message",
